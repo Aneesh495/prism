@@ -40,7 +40,45 @@ final class WAL(val file: File) extends AutoCloseable {
       dos.flush()
       fos.close()
     }
+    else {
+      recoverTornTail()
+    }
     out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file, true)))
+  }
+
+  /**
+   * Repairs damage a crash can leave at the end of an existing log, so that
+   * records appended after reopening stay replayable:
+   *  - a missing or partial header (crash before the header was flushed) is rewritten;
+   *  - a final record cut short (crash mid-append) is truncated away.
+   * A complete record with a bad checksum is left in place so replay() still
+   * reports it, and a file that is not a WAL is never modified.
+   */
+  private def recoverTornTail(): Unit = {
+    val raf = new RandomAccessFile(file, "rw")
+    try {
+      val length = raf.length()
+      if (length < 8) {
+        raf.setLength(0)
+        raf.writeInt(magic)
+        raf.writeInt(version)
+      } else if (raf.readInt() == magic && raf.readInt() == version) {
+        var pos = 8L
+        var torn = false
+        while (!torn && pos < length) {
+          if (length - pos < 12) torn = true
+          else {
+            raf.seek(pos)
+            val payloadLen = raf.readInt()
+            if (payloadLen < 0 || payloadLen > length - pos - 12) torn = true
+            else pos += 12L + payloadLen
+          }
+        }
+        if (torn) raf.setLength(pos)
+      }
+    } finally {
+      raf.close()
+    }
   }
 
   /**
@@ -89,6 +127,9 @@ final class WAL(val file: File) extends AutoCloseable {
 
       while (dis.available() > 0) {
         val payloadLen = dis.readInt()
+        if (payloadLen < 0) {
+          throw new IOException(s"WAL corruption detected! Negative record length $payloadLen")
+        }
         val expectedCrc = dis.readLong()
         val payload = new Array[Byte](payloadLen)
         dis.readFully(payload)
