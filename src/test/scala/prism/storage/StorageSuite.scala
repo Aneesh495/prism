@@ -36,6 +36,75 @@ class StorageSuite extends FunSuite {
     tempDir.delete()
   }
 
+  // Regression: a crash mid-append used to leave a partial record at the end
+  // of the log; every record appended after reopening was then unreadable.
+  test("WAL drops a torn final record on reopen so later appends replay") {
+    val tempDir = Files.createTempDirectory("prism-wal-torn").toFile
+    val walFile = new File(tempDir, "torn.wal")
+    val r1 = WalRecord(1L, "edge", Tuple.of(1L, 2L), 1L)
+    val r2 = WalRecord(2L, "edge", Tuple.of(2L, 3L), 1L)
+    val r3 = WalRecord(3L, "edge", Tuple.of(3L, 4L), 1L)
+
+    val wal = new WAL(walFile)
+    wal.append(r1)
+    wal.append(r2)
+    wal.close()
+
+    // Simulate a crash partway through writing r2
+    val raf = new java.io.RandomAccessFile(walFile, "rw")
+    raf.setLength(raf.length() - 5)
+    raf.close()
+
+    val reopened = new WAL(walFile)
+    reopened.append(r3)
+    val replayed = reopened.replay()
+    reopened.close()
+
+    assertEquals(replayed, Seq(r1, r3))
+    walFile.delete()
+    tempDir.delete()
+  }
+
+  test("WAL rewrites a missing header left by a crash before the first flush") {
+    val tempDir = Files.createTempDirectory("prism-wal-empty").toFile
+    val walFile = new File(tempDir, "empty.wal")
+    Files.write(walFile.toPath, Array[Byte](0x50, 0x52)) // partial header
+    val r1 = WalRecord(1L, "node", Tuple.of("alice"), 1L)
+
+    val wal = new WAL(walFile)
+    wal.append(r1)
+    val replayed = wal.replay()
+    wal.close()
+
+    assertEquals(replayed, Seq(r1))
+    walFile.delete()
+    tempDir.delete()
+  }
+
+  test("WAL still reports a complete record with a bad checksum") {
+    val tempDir = Files.createTempDirectory("prism-wal-crc").toFile
+    val walFile = new File(tempDir, "crc.wal")
+    val wal = new WAL(walFile)
+    wal.append(WalRecord(1L, "edge", Tuple.of(1L, 2L), 1L))
+    wal.close()
+
+    // Flip the last payload byte (part of the weight field)
+    val raf = new java.io.RandomAccessFile(walFile, "rw")
+    raf.seek(raf.length() - 1)
+    val b = raf.read()
+    raf.seek(raf.length() - 1)
+    raf.write(b ^ 0xff)
+    raf.close()
+    val lengthBefore = walFile.length()
+
+    val reopened = new WAL(walFile)
+    intercept[java.io.IOException](reopened.replay())
+    reopened.close()
+    assertEquals(walFile.length(), lengthBefore) // not silently truncated
+    walFile.delete()
+    tempDir.delete()
+  }
+
   test("Snapshot saves and restores relation states accurately") {
     val tempDir = Files.createTempDirectory("prism-snap-test").toFile
     val snapFile = new File(tempDir, "state.snap")
