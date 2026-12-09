@@ -128,7 +128,7 @@ final class Lexer(val input: String) {
         advance()
         Token(TokenType.Percent, startLine, startCol)
       } else if (ch == '"') {
-        Token(scanString(), startLine, startCol)
+        Token(scanString(startLine, startCol), startLine, startCol)
       } else if (Character.isDigit(ch)) {
         Token(scanNumber(), startLine, startCol)
       } else if (Character.isJavaIdentifierStart(ch) || ch == '_') {
@@ -180,7 +180,7 @@ final class Lexer(val input: String) {
     sb.toString()
   }
 
-  private def scanString(): TokenType = {
+  private def scanString(startLine: Int, startCol: Int): TokenType = {
     advance() // skip open quote
     val sb = new StringBuilder()
     var closed = false
@@ -201,6 +201,7 @@ final class Lexer(val input: String) {
         sb.append(c)
       }
     }
+    if (!closed) throw new ParseException("Unterminated string literal", startLine, startCol)
     TokenType.StrLit(sb.toString())
   }
 
