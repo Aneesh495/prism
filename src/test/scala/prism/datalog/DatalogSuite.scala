@@ -5,7 +5,7 @@ import prism.core.data.{Datum, Tuple}
 import prism.datalog.analysis.{Safety, SafetyException, Stratifier, StratificationException, MagicSets}
 import prism.datalog.ast._
 import prism.datalog.compiler.Compiler
-import prism.datalog.parser.{Lexer, Parser, TokenType}
+import prism.datalog.parser.{Lexer, ParseException, Parser, TokenType}
 
 class DatalogSuite extends FunSuite {
 
@@ -28,6 +28,13 @@ class DatalogSuite extends FunSuite {
     assert(tokenTypes.contains(TokenType.Decimal(10.5)))
     assert(tokenTypes.contains(TokenType.StrLit("fast")))
     assert(tokenTypes.contains(TokenType.NotEquals))
+  }
+
+  test("Lexer reports the opening position of an unterminated string") {
+    val error = intercept[ParseException] {
+      new Lexer("% a comment\nitem(\"unfinished").tokenizeAll()
+    }
+    assertEquals(error.getMessage, "Parse error at line 2, column 6: Unterminated string literal")
   }
 
   test("Parser parses facts, rules, and queries") {
