@@ -11,13 +11,19 @@ final class EquiWidthHistogram(
   require(maxVal >= minVal, "maxVal must be >= minVal")
   require(numBuckets > 0, "numBuckets must be > 0")
 
-  private val bucketWidth: Double = if (maxVal == minVal) 1.0 else (maxVal - minVal) / numBuckets
+  private val span = maxVal - minVal
+  private def bucketPosition(value: Double): Double = {
+    // Normalize before dividing into buckets; a bucket width can underflow.
+    val distance = if (span.isPosInfinity) value * 0.5 - minVal * 0.5 else value - minVal
+    val width = if (span.isPosInfinity) maxVal * 0.5 - minVal * 0.5 else span
+    distance / width * numBuckets
+  }
   private val counts = new Array[Long](numBuckets)
   private var totalCount: Long = 0L
 
   def add(value: Double): Unit = {
     if (value >= minVal && value <= maxVal) {
-      val idx = if (value == maxVal) numBuckets - 1 else math.min(numBuckets - 1, math.max(0, ((value - minVal) / bucketWidth).toInt))
+      val idx = if (value == maxVal) numBuckets - 1 else math.min(numBuckets - 1, math.max(0, bucketPosition(value).toInt))
       counts(idx) += 1
       totalCount += 1
     }
@@ -32,7 +38,8 @@ final class EquiWidthHistogram(
     if (totalCount == 0L || upper < minVal) 0.0
     else if (upper >= maxVal) 1.0
     else {
-      val targetBucket = ((upper - minVal) / bucketWidth).toInt
+      val position = bucketPosition(upper)
+      val targetBucket = math.min(numBuckets - 1, math.max(0, position.toInt))
       var sum = 0.0
       var i = 0
       while (i < targetBucket) {
@@ -40,8 +47,7 @@ final class EquiWidthHistogram(
         i += 1
       }
       // Interpolate inside target bucket
-      val bucketLower = minVal + targetBucket * bucketWidth
-      val fractionInBucket = (upper - bucketLower) / bucketWidth
+      val fractionInBucket = position - targetBucket
       sum += counts(targetBucket) * math.min(1.0, math.max(0.0, fractionInBucket))
       sum / totalCount.toDouble
     }
