@@ -125,6 +125,37 @@ class StorageSuite extends FunSuite {
     tempDir.delete()
   }
 
+  test("Snapshot bytes are invariant to independent relation and tuple insertion orders") {
+    import scala.collection.immutable.{ListMap, ListSet}
+    val dir = Files.createTempDirectory("prism-canonical-snap")
+    val left = dir.resolve("left.snap")
+    val right = dir.resolve("right.snap")
+    val changed = dir.resolve("changed.snap")
+    // Numeric comparison alone cannot break all ties between typed values.
+    val values = Vector(Tuple.of(1L), Tuple.of(1.0), Tuple.of("1"),
+      Tuple.of(Datum.tuple(Datum.of(1L), Datum.of("x"))), Tuple.empty)
+    val other = Vector(Tuple.of("a"), Tuple.of("b"))
+    try {
+      for (order <- values.permutations.take(30)) {
+        val a: Map[String, Set[Tuple]] = ListMap(
+          "z" -> ListSet.from(order), "a" -> ListSet.from(other))
+        val b: Map[String, Set[Tuple]] = ListMap(
+          "a" -> ListSet.from(other.reverse), "z" -> ListSet.from(order.reverse))
+        Snapshot.save(left.toFile, a)
+        Snapshot.save(right.toFile, b)
+        assert(Files.readAllBytes(left).sameElements(Files.readAllBytes(right)))
+        assertEquals(Snapshot.load(left.toFile), a)
+        Snapshot.save(changed.toFile, b.updated("z", b("z") + Tuple.of(99L)))
+        assert(!Files.readAllBytes(left).sameElements(Files.readAllBytes(changed)))
+      }
+    } finally {
+      Files.deleteIfExists(left)
+      Files.deleteIfExists(right)
+      Files.deleteIfExists(changed)
+      Files.deleteIfExists(dir)
+    }
+  }
+
   test("Catalog registers relation schemas and validates metadata") {
     val catalog = new Catalog()
     val schema = catalog.registerRelation(
