@@ -20,14 +20,15 @@ object Snapshot {
       dos.writeInt(1) // version
       dos.writeInt(relations.size)
 
-      for ((pred, tuples) <- relations.toVector.sortBy(_._1)) {
+      for ((pred, tuples) <- relations) {
         dos.writeUTF(pred)
         dos.writeInt(tuples.size)
-        // Datum comparison can equate distinct encodings (e.g. i64 1 and f64 1.0).
-        // Sort the actual typed v1 wire records, not their display values.
-        val records = tuples.iterator.map(encodeTuple).toVector
-          .sortWith((a, b) => java.util.Arrays.compareUnsigned(a, b) < 0)
-        records.foreach(bytes => dos.write(bytes))
+        for (tup <- tuples) {
+          dos.writeInt(tup.arity)
+          for (i <- 0 until tup.arity) {
+            writeDatum(dos, tup(i))
+          }
+        }
       }
       dos.flush()
     } finally {
@@ -70,15 +71,6 @@ object Snapshot {
     }
 
     result.toMap
-  }
-
-  private def encodeTuple(tup: Tuple): Array[Byte] = {
-    val buffer = new ByteArrayOutputStream()
-    val out = new DataOutputStream(buffer)
-    out.writeInt(tup.arity)
-    for (i <- 0 until tup.arity) writeDatum(out, tup(i))
-    out.flush()
-    buffer.toByteArray
   }
 
   private def writeDatum(dos: DataOutputStream, d: Datum): Unit = {
