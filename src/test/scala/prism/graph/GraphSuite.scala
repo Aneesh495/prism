@@ -104,4 +104,58 @@ class GraphSuite extends FunSuite {
       case _ => false
     })
   }
+
+  test("edge alternatives distinguish reachability, weighted distance, and hop distance") {
+    val g = new PropertyGraph()
+    for (i <- 1L to 4L) g.addVertex(i)
+    def edge(id: Long, a: Long, b: Long, w: Double): Unit = {
+      g.addEdge(id, a, b, "LINK", Map("weight" -> Datum.F64(w)))
+      ()
+    }
+    edge(1, 1, 2, 2.0)
+    edge(2, 2, 3, 3.0)
+    edge(3, 1, 3, 1.0)
+    edge(4, 3, 4, 1.0)
+    val original = PathFinder.dijkstra(g, 1)
+    val shortcut = PathFinder.edgeAlternative(g, 3)
+    assertEquals(shortcut.alternativeWeight, Some(5.0))
+    assertEquals(shortcut.alternativeHops, Some(2))
+    assert(shortcut.preservesReachability)
+    assert(!shortcut.preservesWeightedDistance && !shortcut.preservesHopDistance)
+    assert(!PathFinder.edgeAlternative(g, 4).preservesReachability)
+    assertEquals(PathFinder.dijkstra(g, 1), original)
+    edge(5, 1, 3, 9.0)
+    val expensive = PathFinder.edgeAlternative(g, 5)
+    assert(expensive.preservesWeightedDistance && expensive.preservesHopDistance)
+    intercept[IllegalArgumentException](PathFinder.edgeAlternative(g, 999))
+    edge(6, 2, 4, -1.0)
+    intercept[IllegalArgumentException](PathFinder.edgeAlternative(g, 3))
+  }
+
+  test("edge alternative agrees with enumerated paths in 100 seeded forward DAGs") {
+    val rng = new scala.util.Random(2035)
+    for (_ <- 0 until 100) {
+      val n = 4 + rng.nextInt(4)
+      val graph = new PropertyGraph()
+      for (i <- 0 until n) graph.addVertex(i.toLong)
+      val edges = (for {
+        a <- 0 until n
+        b <- (a + 1) until n
+        if rng.nextBoolean()
+      } yield (a.toLong, b.toLong, 1 + rng.nextInt(9))).zipWithIndex
+      for (((a, b, w), id) <- edges)
+        graph.addEdge(id.toLong, a, b, "LINK", Map("weight" -> Datum.I64(w.toLong)))
+      for (((a, b, w), excluded) <- edges) {
+        def enumerate(u: Long, cost: Double, hops: Int): Seq[(Double, Int)] =
+          if (u == b) Seq((cost, hops))
+          else edges.filter { case ((from, _, _), id) => from == u && id != excluded }
+            .flatMap { case ((_, to, weight), _) => enumerate(to, cost + weight, hops + 1) }
+        val paths = enumerate(a, 0.0, 0)
+        val observed = PathFinder.edgeAlternative(graph, excluded.toLong)
+        assertEquals(observed.alternativeWeight, paths.map(_._1).minOption)
+        assertEquals(observed.alternativeHops, paths.map(_._2).minOption)
+      }
+    }
+  }
+
 }
