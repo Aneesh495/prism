@@ -22,6 +22,7 @@ FILES = (
     "src/test/scala/prism/study/GridPowerPolynomialSuite.scala",
     "src/test/scala/prism/study/GridDegreeWitnessSuite.scala",
     "src/test/scala/prism/study/GridStudyMainSuite.scala",
+    "src/test/scala/prism/study/GridStudyHardSuite.scala",
     "scripts/package-grid-study.py",
 )
 
