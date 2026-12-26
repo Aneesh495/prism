@@ -29,3 +29,16 @@ acceptance and reproducible source package.
 ### Exact monomial form and calculus
 
 The standalone `GridPowerPolynomial.convert` performs a separable triangular change of basis using factorial-scaled falling factorials, retaining a canonical common denominator. It supports exact rational evaluation and mixed partial derivatives, including identically zero derivatives. No production dataflow changes. Native tests compare independent signed monomials, fractional binomial coefficients, rational points, and a four-axis 200-bit tensor.
+
+### Offline held-out degree witnesses
+
+A lower componentwise bound selects the prefix grid with widths bound + 1. The corresponding tensor interpolant is unique within that degree class. A mismatching held-out value refutes the bound without assuming anything about unobserved coordinates. The witness is independently replayed by exact tensor Lagrange weights against the supplied observation values.
+
+Run the bundled finite example with the Scala entrypoint:
+
+```sh
+sbt -batch "runMain prism.study.GridStudyMain inspect examples/finite-grid-study.cert"
+sbt -batch "runMain prism.study.GridStudyMain bound examples/finite-grid-study.cert 1"
+```
+
+The example has observations 0, 1, 2, 100. A linear prefix predicts 3 at the held-out fourth point, refuting degree one. The certificate is first independently replayed; monomial coefficients are printed as integer numerators over the reported common denominator. These are bounded, standalone mathematical claims, not guarantees about production dataflow.

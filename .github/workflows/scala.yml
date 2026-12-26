@@ -39,3 +39,11 @@ jobs:
               raise SystemExit("Prism CI did not execute any tests")
           print(f"Verified {ran} executed Scala test cases")
           PY
+      - name: Replay offline finite-grid study entrypoint
+        run: |
+          set -o pipefail
+          sbt -Dsbt.log.noformat=true -batch "runMain prism.study.GridStudyMain inspect examples/finite-grid-study.cert" "runMain prism.study.GridStudyMain bound examples/finite-grid-study.cert 1" | tee /tmp/prism-grid-output.txt
+          grep -F 'term=3:97' /tmp/prism-grid-output.txt
+          grep -F 'fits=false' /tmp/prism-grid-output.txt
+          grep -F 'predicted=3' /tmp/prism-grid-output.txt
+          grep -F 'observed=100' /tmp/prism-grid-output.txt
