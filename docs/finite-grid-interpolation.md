@@ -42,3 +42,7 @@ sbt -batch "runMain prism.study.GridStudyMain bound examples/finite-grid-study.c
 ```
 
 The example has observations 0, 1, 2, 100. A linear prefix predicts 3 at the held-out fourth point, refuting degree one. The certificate is first independently replayed; monomial coefficients are printed as integer numerators over the reported common denominator. These are bounded, standalone mathematical claims, not guarantees about production dataflow.
+
+### Reproducible standalone Scala source package
+
+`python3 scripts/package-grid-study.py grid-study.tar` creates an uncompressed source archive with sorted members, normalized metadata and a SHA-256 manifest. The package contains just the finite mathematical study, its native suites, Scala build files, the fixture, docs, and the packaging tool. It is not a bundled JVM or dependency cache: a clean build requires the pinned Scala/sbt toolchain and resolved dependencies. Hosted acceptance independently verifies the manifest, runs its suites and actual example outside the original checkout, and compares a third archive made from relocated sources byte-for-byte.
