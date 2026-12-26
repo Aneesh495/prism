@@ -24,6 +24,13 @@ class GridStudyHardSuite extends FunSuite {
     val witness = GridStudyCommand.run(Vector("bound","2,1,2,1"), text)
     assertEquals(witness, Right(Vector("fits=false","point=3,0,0,0",
       "predicted=" + (21*scale), "observed=" + (27*scale)).mkString("\n")))
+    val detached = GridStudyCommand.run(Vector("witness","2,1,2,1"), text).toOption.get
+    assertEquals(GridStudyCommand.replay(text, detached), Right("verified=true"))
+    val parsed = GridDegreeWitnessCodec.decode(text, detached).get
+    assertEquals(parsed.predicted, 21*scale)
+    assertEquals(parsed.observed, 27*scale)
+    val different = GridCertificate.create(shape, values.updated(4095, values(4095)+1))
+    assertEquals(GridDegreeWitnessCodec.decode(GridCertificateCodec.encode(different), detached), None)
     val altered = certificate.copy(observations = values.updated(4095, values(4095)+1))
     assert(!GridCertificate.verify(altered))
   }
