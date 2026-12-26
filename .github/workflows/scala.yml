@@ -47,3 +47,24 @@ jobs:
           grep -F 'fits=false' /tmp/prism-grid-output.txt
           grep -F 'predicted=3' /tmp/prism-grid-output.txt
           grep -F 'observed=100' /tmp/prism-grid-output.txt
+      - name: Reproduce and independently exercise relocated grid study source
+        run: |
+          set -o pipefail
+          python3 scripts/package-grid-study.py /tmp/prism-grid-a.tar
+          python3 scripts/package-grid-study.py /tmp/prism-grid-b.tar
+          cmp /tmp/prism-grid-a.tar /tmp/prism-grid-b.tar
+          mkdir -p /tmp/prism-grid-relocated
+          tar -xf /tmp/prism-grid-a.tar -C /tmp/prism-grid-relocated
+          cd /tmp/prism-grid-relocated
+          sha256sum -c MANIFEST.sha256
+          sbt -Dsbt.log.noformat=true -batch test "runMain prism.study.GridStudyMain bound examples/finite-grid-study.cert 1" | tee /tmp/prism-grid-relocated-output.txt
+          grep -F 'fits=false' /tmp/prism-grid-relocated-output.txt
+          grep -F 'predicted=3' /tmp/prism-grid-relocated-output.txt
+          grep -F 'observed=100' /tmp/prism-grid-relocated-output.txt
+          python3 scripts/package-grid-study.py /tmp/prism-grid-c.tar
+          cmp /tmp/prism-grid-a.tar /tmp/prism-grid-c.tar
+      - name: Retain verified standalone source archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prism-grid-source
+          path: /tmp/prism-grid-a.tar
