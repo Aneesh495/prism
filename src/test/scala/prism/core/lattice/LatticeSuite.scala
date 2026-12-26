@@ -123,4 +123,13 @@ class LatticeSuite extends FunSuite {
     Timestamp.Zero.coords(0) = 42L
     assertEquals(Timestamp.Zero, Timestamp(0L))
   }
+  test("Coordinate advancement rejects unrepresentable signed mathematical sums") {
+    val end = Timestamp(Long.MaxValue, 3L)
+    val start = Timestamp(Long.MinValue, 3L)
+    intercept[ArithmeticException] { end.advance(0, 1L) }
+    intercept[ArithmeticException] { start.advance(0, -1L) }
+    assertEquals(end.advance(0, -1L), Timestamp(Long.MaxValue - 1, 3L))
+    assertEquals(start.advance(0, 1L), Timestamp(Long.MinValue + 1, 3L))
+    assertEquals(Timestamp.Zero.advance(2, Long.MaxValue), Timestamp(0L, 0L, Long.MaxValue))
+  }
 }
