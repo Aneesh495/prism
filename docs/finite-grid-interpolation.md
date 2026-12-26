@@ -14,5 +14,14 @@ operations and O(N) storage. Its degree witness is obtained from highest
 nonzero basis orders, not an approximate numerical test. Tests use independent
 power-basis formulas, a 4096-cell four-dimensional case and signed off-grid
 evaluation; they do not imply a unique polynomial outside the declared
-degree bounds. Next milestones: independent certificate replay, canonical
-codec/offline CLI, hard acceptance and reproducible source package.
+degree bounds. Detached certificates store the original observations, every Newton
+coefficient, degree vector (or zero), and the nonzero coefficient count. The
+independent verifier recomputes coefficients by an alternating binomial sum
+with Pascal rows and checks all claims, including the zero case. The canonical
+six-line text format is `PRISM-GRID-1`, comma-separated widths, observations,
+coefficients, degrees (`zero` for the zero polynomial), and nonzero count.
+Each line ends with LF; signed integers have a unique decimal representation.
+The mathematical certificate is verified on decode; malformed or contradictory
+witnesses do not produce a result. Next: exact rational power-basis and mixed
+partial identities, held-out lower-degree counterexamples, offline CLI, hard
+acceptance and reproducible source package.
