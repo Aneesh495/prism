@@ -1,16 +1,16 @@
 package prism.study
 
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
+import java.nio.file.{Files, Path, StandardOpenOption}
 import scala.util.control.NonFatal
 
 /** Offline interface to a verified canonical finite-grid certificate. */
 object GridStudyCommand {
   def run(args: Vector[String], text: String): Either[String, String] = {
     if (args.isEmpty || (args.head == "inspect" && args.size != 1) ||
-        (args.head == "bound" && args.size != 2) ||
-        !Set("inspect", "bound").contains(args.head))
-      return Left("expected inspect or bound <comma-separated-orders>")
+        (Set("bound", "witness").contains(args.head) && args.size != 2) ||
+        !Set("inspect", "bound", "witness").contains(args.head))
+      return Left("expected inspect, bound or witness <comma-separated-orders>")
     GridCertificateCodec.decode(text) match {
       case None => Left("invalid finite-grid certificate")
       case Some(c) =>
@@ -30,40 +30,59 @@ object GridStudyCommand {
           val bounds = fields.map(_.toInt)
           if (!bounds.indices.forall(i => bounds(i) < shape.widths(i))) return Left("degree bound outside grid")
           GridDegreeWitness.find(shape, c.observations, bounds) match {
-            case None => Right("fits=true")
+            case None => if (args.head == "witness") Left("degree bound fits; no refutation") else Right("fits=true")
             case Some(w) =>
               if (!GridDegreeWitness.verify(shape, c.observations, w)) Left("internal witness mismatch")
+              else if (args.head == "witness") Right(GridDegreeWitnessCodec.encode(c, w))
               else Right(Vector("fits=false", "point=" + w.point.mkString(","),
                 "predicted=" + w.predicted, "observed=" + w.observed).mkString("\n"))
           }
         }
     }
   }
+
+  def replay(original: String, detached: String): Either[String, String] =
+    GridDegreeWitnessCodec.decode(original, detached) match {
+      case Some(_) => Right("verified=true")
+      case None => Left("invalid detached degree refutation")
+    }
 }
 
 object GridStudyMain {
+  private def read(path: Path, limit: Int): String = {
+    require(Files.isRegularFile(path) && Files.size(path) <= limit, "expected bounded certificate file")
+    val reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)
+    val buffer = new Array[Char](8192)
+    val text = new StringBuilder
+    try {
+      var n = reader.read(buffer)
+      while (n >= 0 && text.length <= limit) {
+        text.append(new String(buffer, 0, n))
+        n = reader.read(buffer)
+      }
+    } finally reader.close()
+    require(text.length <= limit, "certificate too large")
+    text.toString
+  }
+
   def main(args: Array[String]): Unit = {
     val result = try {
-      if (args.length < 2 || args.length > 3) Left("usage: GridStudyMain inspect FILE | bound FILE ORDERS")
-      else {
-        val path = Path.of(args(1))
-        if (!Files.isRegularFile(path) || Files.size(path) > 1000000) Left("expected bounded certificate file")
-        else {
-          val reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)
-          val buffer = new Array[Char](8192)
-          val text = new StringBuilder
-          try {
-            var n = reader.read(buffer)
-            while (n >= 0 && text.length <= 1000000) {
-              text.append(new String(buffer, 0, n))
-              n = reader.read(buffer)
-            }
-          } finally reader.close()
-          GridStudyCommand.run(Vector(args(0)) ++ args.drop(2), text.toString)
-        }
+      args.toVector match {
+        case Vector("inspect", file) =>
+          GridStudyCommand.run(Vector("inspect"), read(Path.of(file), 1000000))
+        case Vector("bound", file, orders) =>
+          GridStudyCommand.run(Vector("bound", orders), read(Path.of(file), 1000000))
+        case Vector("witness", file, orders, output) =>
+          GridStudyCommand.run(Vector("witness", orders), read(Path.of(file), 1000000)).map { detached =>
+            Files.writeString(Path.of(output), detached, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            "witness written"
+          }
+        case Vector("verify", file, detached) =>
+          GridStudyCommand.replay(read(Path.of(file), 1000000), read(Path.of(detached), 1024))
+        case _ => Left("usage: GridStudyMain inspect FILE | bound FILE ORDERS | witness FILE ORDERS OUTPUT | verify FILE WITNESS")
       }
     } catch {
-      case NonFatal(_) => Left("could not read certificate")
+      case NonFatal(_) => Left("could not access certificate file")
     }
     result match {
       case Right(report) => println(report)

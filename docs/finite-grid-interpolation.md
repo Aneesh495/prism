@@ -46,3 +46,14 @@ The example has observations 0, 1, 2, 100. A linear prefix predicts 3 at the hel
 ### Reproducible standalone Scala source package
 
 `python3 scripts/package-grid-study.py grid-study.tar` creates an uncompressed source archive with sorted members, normalized metadata and a SHA-256 manifest. The package contains just the finite mathematical study, its native suites, Scala build files, the fixture, docs, and the packaging tool. It is not a bundled JVM or dependency cache: a clean build requires the pinned Scala/sbt toolchain and resolved dependencies. Hosted acceptance independently verifies the manifest, runs its suites and actual example outside the original checkout, and compares a third archive made from relocated sources byte-for-byte.
+
+### Detached degree refutation
+
+For a bound that does not fit the finite grid, preserve the held-out refutation separately and independently replay it later:
+
+```sh
+sbt "runMain prism.study.GridStudyMain witness examples/finite-grid-study.cert 1 /tmp/prism-degree.cert"
+sbt "runMain prism.study.GridStudyMain verify examples/finite-grid-study.cert /tmp/prism-degree.cert"
+```
+
+The output path must not already exist. Replay verifies the original full canonical finite grid, then independently recomputes the held-out prediction by tensor Lagrange interpolation. A different grid, even one sharing the training prefix and challenged observation, cannot reuse that detached record. The digest identifies the mathematical input; it is not a signature or claim of authenticity. Bounds that fit have no refutation to export; the existing `bound` command reports `fits=true`. The result concerns only the supplied finite observations.
