@@ -25,3 +25,7 @@ The mathematical certificate is verified on decode; malformed or contradictory
 witnesses do not produce a result. Next: exact rational power-basis and mixed
 partial identities, held-out lower-degree counterexamples, offline CLI, hard
 acceptance and reproducible source package.
+
+### Exact monomial form and calculus
+
+The standalone `GridPowerPolynomial.convert` performs a separable triangular change of basis using factorial-scaled falling factorials, retaining a canonical common denominator. It supports exact rational evaluation and mixed partial derivatives, including identically zero derivatives. No production dataflow changes. Native tests compare independent signed monomials, fractional binomial coefficients, rational points, and a four-axis 200-bit tensor.
