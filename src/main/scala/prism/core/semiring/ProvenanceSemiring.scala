@@ -14,7 +14,7 @@ final case class Monomial(factors: SortedMap[String, Int]) {
     var merged = this.factors
     for ((k, exp) <- that.factors) {
       val curr = merged.getOrElse(k, 0)
-      merged = merged.updated(k, curr + exp)
+      merged = merged.updated(k, Math.addExact(curr, exp))
     }
     Monomial(merged)
   }
@@ -65,6 +65,8 @@ object Monomial {
  * - Addition represents alternative derivation paths (unions/projections)
  * - Multiplication represents joint conjunctive dependency (joins)
  * - Coefficients count the multiplicity of derivations
+ * - Bounded Long counts and Int exponents throw ArithmeticException on overflow;
+ *   a wrapped negative coefficient is not a valid multiplicity.
  */
 final case class ProvenancePolynomial(terms: Map[Monomial, Long]) {
   def isZero: Boolean = terms.isEmpty
@@ -74,7 +76,7 @@ final case class ProvenancePolynomial(terms: Map[Monomial, Long]) {
     var merged = this.terms
     for ((mono, coeff) <- that.terms) {
       val curr = merged.getOrElse(mono, 0L)
-      val updated = curr + coeff
+      val updated = Math.addExact(curr, coeff)
       if (updated == 0L) {
         merged = merged - mono
       } else {
@@ -91,9 +93,9 @@ final case class ProvenancePolynomial(terms: Map[Monomial, Long]) {
       (m2, c2) <- that.terms
     } {
       val productMono = m1.multiply(m2)
-      val productCoeff = c1 * c2
+      val productCoeff = Math.multiplyExact(c1, c2)
       val existing = result.getOrElse(productMono, 0L)
-      val updated = existing + productCoeff
+      val updated = Math.addExact(existing, productCoeff)
       if (updated == 0L) {
         result = result - productMono
       } else {
@@ -144,9 +146,9 @@ final case class ProvenancePolynomial(terms: Map[Monomial, Long]) {
     for ((mono, coeff) <- terms) {
       val (exp, newMono) = mono.derivative(varName)
       if (exp > 0) {
-        val newCoeff = coeff * exp
+        val newCoeff = Math.multiplyExact(coeff, exp.toLong)
         val curr = derived.getOrElse(newMono, 0L)
-        derived = derived.updated(newMono, curr + newCoeff)
+        derived = derived.updated(newMono, Math.addExact(curr, newCoeff))
       }
     }
     ProvenancePolynomial(derived)

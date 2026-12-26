@@ -97,4 +97,23 @@ class SemiringSuite extends FunSuite {
     assertEquals(d_de1.variables, Set("e3"))
     assertEquals(d_de1.evaluate(valuation), 3.0)
   }
+
+  test("provenance counts and exponents never silently wrap") {
+    val one = Monomial.One
+    val x = Monomial.variable("x")
+    val x2 = x.multiply(x)
+    val big = ProvenancePolynomial(Map(one -> Long.MaxValue))
+    val two = ProvenancePolynomial(Map(one -> 2L))
+    assertEquals((big + ProvenancePolynomial.Zero).terms(one), Long.MaxValue)
+    intercept[ArithmeticException] { big + ProvenancePolynomial.One }
+    intercept[ArithmeticException] { big * two }
+    intercept[ArithmeticException] {
+      ProvenancePolynomial(Map(x2 -> Long.MaxValue)).partialDerivative("x")
+    }
+    val hugeExponent = Monomial(scala.collection.immutable.SortedMap("x" -> Int.MaxValue))
+    intercept[ArithmeticException] { hugeExponent.multiply(x) }
+    val left = ProvenancePolynomial(Map(one -> Long.MaxValue, x -> 1L))
+    val right = ProvenancePolynomial(Map(one -> 1L, x -> 1L))
+    intercept[ArithmeticException] { left * right }
+  }
 }
