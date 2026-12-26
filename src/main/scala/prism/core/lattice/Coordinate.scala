@@ -25,7 +25,7 @@ final class Timestamp private (private val values: Array[Long]) extends Serializ
     val newLen = math.max(values.length, dim + 1)
     val next = new Array[Long](newLen)
     System.arraycopy(values, 0, next, 0, values.length)
-    next(dim) = next(dim) + delta
+    next(dim) = Math.addExact(next(dim), delta)
     Timestamp.fromArray(next)
   }
 
