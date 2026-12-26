@@ -110,7 +110,11 @@ final class Timestamp private (val coords: Array[Long]) extends Serializable {
   override def hashCode(): Int = {
     var h = 1
     var i = 0
-    while (i < coords.length) {
+    // Equality treats absent trailing coordinates as zero; hash the same
+    // canonical nonzero prefix, including the all-zero/empty equivalence.
+    var end = coords.length
+    while (end > 0 && coords(end - 1) == 0L) end -= 1
+    while (i < end) {
       val c = coords(i)
       h = 31 * h + (c ^ (c >>> 32)).toInt
       i += 1
