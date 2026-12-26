@@ -1,0 +1,18 @@
+# Exact finite integer-grid interpolation study
+
+This standalone Scala 3 mathematical study does not change the production
+dataflow or semiring runtime. Given complete observations on a rectangular
+integer grid with one to four axes, widths 1–8, it reconstructs the unique
+polynomial with individual degrees below those widths, expressed in the
+tensor Newton binomial basis. Coefficients are arbitrary-precision integers.
+Axis 0 varies fastest; generalized binomial evaluation works at signed integer
+points. Input observations are limited to 256-bit magnitudes; the 300-bit
+coefficient bound covers all differences on the maximum grid.
+
+The native tensor algorithm takes O(N × sum of axis widths) arithmetic
+operations and O(N) storage. Its degree witness is obtained from highest
+nonzero basis orders, not an approximate numerical test. Tests use independent
+power-basis formulas, a 4096-cell four-dimensional case and signed off-grid
+evaluation; they do not imply a unique polynomial outside the declared
+degree bounds. Next milestones: independent certificate replay, canonical
+codec/offline CLI, hard acceptance and reproducible source package.
