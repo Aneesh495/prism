@@ -7,29 +7,32 @@ import scala.annotation.targetName
  * Used by the differential engine to order streaming events and recursive iterations.
  * Coordinates satisfy a partial order: a <= b iff a(i) <= b(i) for all dimensions i.
  */
-final class Timestamp private (val coords: Array[Long]) extends Serializable {
-  def dimensions: Int = coords.length
+final class Timestamp private (private val values: Array[Long]) extends Serializable {
+  /** A defensive snapshot of this mathematical coordinate. */
+  def coords: Array[Long] = values.clone()
+
+  def dimensions: Int = values.length
 
   def apply(dim: Int): Long = {
-    if (dim < 0 || dim >= coords.length) 0L
-    else coords(dim)
+    if (dim < 0 || dim >= values.length) 0L
+    else values(dim)
   }
 
   /**
    * Advances the specified dimension by delta. Returns a new timestamp.
    */
   def advance(dim: Int, delta: Long = 1L): Timestamp = {
-    val newLen = math.max(coords.length, dim + 1)
+    val newLen = math.max(values.length, dim + 1)
     val next = new Array[Long](newLen)
-    System.arraycopy(coords, 0, next, 0, coords.length)
+    System.arraycopy(values, 0, next, 0, values.length)
     next(dim) = next(dim) + delta
     Timestamp.fromArray(next)
   }
 
   def withDim(dim: Int, value: Long): Timestamp = {
-    val newLen = math.max(coords.length, dim + 1)
+    val newLen = math.max(values.length, dim + 1)
     val next = new Array[Long](newLen)
-    System.arraycopy(coords, 0, next, 0, coords.length)
+    System.arraycopy(values, 0, next, 0, values.length)
     next(dim) = value
     Timestamp.fromArray(next)
   }
@@ -112,17 +115,17 @@ final class Timestamp private (val coords: Array[Long]) extends Serializable {
     var i = 0
     // Equality treats absent trailing coordinates as zero; hash the same
     // canonical nonzero prefix, including the all-zero/empty equivalence.
-    var end = coords.length
-    while (end > 0 && coords(end - 1) == 0L) end -= 1
+    var end = values.length
+    while (end > 0 && values(end - 1) == 0L) end -= 1
     while (i < end) {
-      val c = coords(i)
+      val c = values(i)
       h = 31 * h + (c ^ (c >>> 32)).toInt
       i += 1
     }
     h
   }
 
-  override def toString: String = coords.mkString("[", ",", "]")
+  override def toString: String = values.mkString("[", ",", "]")
 }
 
 object Timestamp {
@@ -142,7 +145,7 @@ object Timestamp {
     while (lastNonZero > 0 && arr(lastNonZero) == 0L) {
       lastNonZero -= 1
     }
-    if (lastNonZero == arr.length - 1) new Timestamp(arr)
+    if (lastNonZero == arr.length - 1) new Timestamp(arr.clone())
     else {
       val trimmed = new Array[Long](lastNonZero + 1)
       System.arraycopy(arr, 0, trimmed, 0, lastNonZero + 1)
