@@ -93,4 +93,17 @@ class LatticeSuite extends FunSuite {
     assert(tracker.isIdle)
     assert(tracker.currentFrontier().isEmpty)
   }
+  test("Zero-padded mathematical coordinates have consistent equality and hashes") {
+    for (a <- -2L to 2L; b <- -2L to 2L) {
+      val values = List(Timestamp(a, b), Timestamp(a, b, 0L),
+        Timestamp.fromSeq(Seq(a, b, 0L, 0L)), Timestamp.fromArray(Array(a,b,0L)))
+      assert(values.forall(_ == values.head))
+      assertEquals(values.map(_.hashCode()).distinct.size, 1)
+      val map = scala.collection.mutable.HashMap(values.head -> 42)
+      values.foreach(t => assertEquals(map.get(t), Some(42)))
+    }
+    val zeroes = List(Timestamp.Zero, Timestamp(0L, 0L), Timestamp.fromArray(Array.emptyLongArray))
+    assert(zeroes.forall(_ == Timestamp.Zero))
+    assertEquals(zeroes.map(_.hashCode()).distinct.size, 1)
+  }
 }
