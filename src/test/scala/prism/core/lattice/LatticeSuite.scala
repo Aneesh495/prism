@@ -106,4 +106,21 @@ class LatticeSuite extends FunSuite {
     assert(zeroes.forall(_ == Timestamp.Zero))
     assertEquals(zeroes.map(_.hashCode()).distinct.size, 1)
   }
+  test("Coordinate snapshots preserve equality, lattice laws and map keys") {
+    val input = Array(3L, 2L)
+    val t = Timestamp.fromArray(input)
+    val map = scala.collection.mutable.HashMap(t -> 42)
+    input(0) = 9L
+    t.coords(1) = 8L
+    assertEquals(t, Timestamp(3L, 2L))
+    assertEquals(map.get(Timestamp(3L, 2L)), Some(42))
+    assertEquals(t.join(Timestamp(1L,4L)), Timestamp(3L,4L))
+    assertEquals(t.meet(Timestamp(1L,4L)), Timestamp(1L,2L))
+    val trimmed = Array(4L, 0L, 0L)
+    val u = Timestamp.fromArray(trimmed)
+    trimmed(0) = 7L
+    assertEquals(u, Timestamp(4L))
+    Timestamp.Zero.coords(0) = 42L
+    assertEquals(Timestamp.Zero, Timestamp(0L))
+  }
 }
