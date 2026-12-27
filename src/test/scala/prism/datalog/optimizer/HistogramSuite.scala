@@ -21,6 +21,19 @@ final class HistogramSuite extends munit.FunSuite {
     assertEquals(histogram.estimateSelectivityLessOrEqual(hi), 1.0)
   }
 
+  test("closed ranges retain exact mass for a point histogram") {
+    val empty = new EquiWidthHistogram(50.0, 50.0, 4)
+    assertEquals(empty.estimateSelectivityRange(50.0, 50.0), 0.0)
+    empty.add(50.0)
+    empty.add(50.0)
+    assertEquals(empty.estimateSelectivityRange(50.0, 50.0), 1.0)
+    assertEquals(empty.estimateSelectivityRange(50.0, 51.0), 1.0)
+    assertEquals(empty.estimateSelectivityRange(49.0, 50.0), 1.0)
+    assertEquals(empty.estimateSelectivityRange(51.0, 50.0), 0.0)
+    assertEquals(empty.estimateSelectivityRange(51.0, 52.0), 0.0)
+    assertEquals(empty.estimateSelectivityRange(48.0, 49.0), 0.0)
+  }
+
   test("normal buckets and point intervals keep their existing behavior") {
     val histogram = new EquiWidthHistogram(0.0, 100.0, 2)
     List(10.0, 30.0, 60.0, 80.0).foreach(histogram.add)
