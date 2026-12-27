@@ -101,7 +101,10 @@ object Probabilistic {
     def zero: Probabilistic = Zero
     def one: Probabilistic = One
     def plus(a: Probabilistic, b: Probabilistic): Probabilistic = {
-      val res = a.prob + b.prob - (a.prob * b.prob)
+      // Preserve absorbing 1 and small probabilities without cancellation.
+      val hi = math.max(a.prob, b.prob)
+      val lo = math.min(a.prob, b.prob)
+      val res = Math.fma(lo, 1.0 - hi, hi)
       Probabilistic(math.min(1.0, math.max(0.0, res)))
     }
     def times(a: Probabilistic, b: Probabilistic): Probabilistic = {
