@@ -57,6 +57,9 @@ final class EquiWidthHistogram(
    * Estimates fraction of rows satisfying lower <= value <= upper.
    */
   def estimateSelectivityRange(lower: Double, upper: Double): Double = {
+    if (totalCount == 0L || lower > upper) return 0.0
+    // A point histogram is an exact atom, not a continuous bucket.
+    if (minVal == maxVal) return if (lower <= minVal && minVal <= upper) 1.0 else 0.0
     val selUpper = estimateSelectivityLessOrEqual(upper)
     val selLower = estimateSelectivityLessOrEqual(lower)
     math.max(0.0, selUpper - selLower)
