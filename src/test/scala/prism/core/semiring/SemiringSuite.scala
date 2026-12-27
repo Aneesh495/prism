@@ -67,6 +67,20 @@ class SemiringSuite extends FunSuite {
     assertEquals(jointProb.prob, 0.25)
   }
 
+  test("Independent union preserves certainty and commutative scalar boundaries") {
+    val s = summon[Semiring[Probabilistic]]
+    val tiny = Probabilistic.safe(java.lang.Math.scalb(1.0, -53))
+    val one = Probabilistic.One
+    assertEquals(s.plus(one, tiny), one)
+    assertEquals(s.plus(tiny, one), one)
+    assertEquals(s.plus(tiny, Probabilistic.Zero), tiny)
+    val near = Probabilistic.safe(java.lang.Math.nextDown(1.0))
+    val half = Probabilistic.safe(0.5)
+    assertEquals(s.plus(near, half), one)
+    assertEquals(s.plus(half, near), one)
+    assertEquals(s.plus(half, half).prob, 0.75)
+  }
+
   test("Provenance polynomial arithmetic, evaluation, and symbolic derivatives") {
     val p1 = ProvenancePolynomial.variable("e1")
     val p2 = ProvenancePolynomial.variable("e2")
