@@ -124,31 +124,15 @@ final class HistogramSuite extends munit.FunSuite {
     val random = new scala.util.Random(68271L)
     val values = Array.fill(48000)(random.nextInt(n).toDouble + 0.25)
     val queries = Array.fill(48000)(random.nextInt(n).toDouble + 0.5)
-    // Prior single-bucket Fenwick implementation, with the same interpolation.
+    // Exact previous implementation, including bounds, interpolation and totals.
     def baseline(stride: Int): Array[Double] = {
-      val counts = new Array[Long](n)
-      val tree = new Array[Long](n)
-      var total = 0L
-      def add(v: Double): Unit = {
-        val index = (v / n * n).toInt
-        counts(index) += 1
-        var i = index
-        while (i < n) { tree(i) += 1; i = i | (i + 1) }
-        total += 1
-      }
-      def query(v: Double): Double = {
-        val position = v / n * n
-        val index = position.toInt
-        var sum = 0L
-        var end = index
-        while (end > 0) { sum += tree(end - 1); end = end & (end - 1) }
-        (sum.toDouble + counts(index) * (position - index)) / total
-      }
+      val histogram = new PreviousHistogram(0.0, n.toDouble, n)
       val out = new Array[Double](values.length / stride)
       for (i <- values.indices) {
-        add(values(i))
-        if (i % stride == stride - 1) out(i / stride) = query(queries(i))
+        histogram.add(values(i))
+        if (i % stride == stride - 1) out(i / stride) = histogram.estimateSelectivityLessOrEqual(queries(i))
       }
+      assertEquals(histogram.total, values.length.toLong)
       out
     }
     def paired(stride: Int): Array[Double] = {
@@ -182,5 +166,79 @@ final class HistogramSuite extends munit.FunSuite {
       }
       println(f"Histogram mixed stride ${stride}: 48000 updates, ${values.length / stride} identical queries; paired ${old.sorted.apply(2)}%.3f -> ${fresh.sorted.apply(2)}%.3f ms")
     }
+  }
+}
+
+/**
+ * Equi-width histogram for numeric column selectivity and frequency estimation.
+ */
+private final class PreviousHistogram(
+  val minVal: Double,
+  val maxVal: Double,
+  val numBuckets: Int
+) extends Serializable {
+  require(maxVal >= minVal, "maxVal must be >= minVal")
+  require(numBuckets > 0, "numBuckets must be > 0")
+
+  private val span = maxVal - minVal
+  private def bucketPosition(value: Double): Double = {
+    // Normalize before dividing into buckets; a bucket width can underflow.
+    val distance = if (span.isPosInfinity) value * 0.5 - minVal * 0.5 else value - minVal
+    val width = if (span.isPosInfinity) maxVal * 0.5 - minVal * 0.5 else span
+    distance / width * numBuckets
+  }
+  private val counts = new Array[Long](numBuckets)
+  // Zero-based Fenwick tree: exact disjoint prefix sums, updated on each observation.
+  private val prefix = new Array[Long](numBuckets)
+  private var totalCount: Long = 0L
+
+  def add(value: Double): Unit = {
+    if (value >= minVal && value <= maxVal) {
+      val idx = if (value == maxVal) numBuckets - 1 else math.min(numBuckets - 1, math.max(0, bucketPosition(value).toInt))
+      counts(idx) += 1
+      var i = idx
+      while (i < numBuckets) {
+        prefix(i) += 1
+        i = i | (i + 1)
+      }
+      totalCount += 1
+    }
+  }
+
+  def total: Long = totalCount
+
+  /**
+   * Estimates fraction of rows satisfying value <= upper.
+   */
+  def estimateSelectivityLessOrEqual(upper: Double): Double = {
+    if (totalCount == 0L || upper < minVal) 0.0
+    else if (upper >= maxVal) 1.0
+    else {
+      val position = bucketPosition(upper)
+      val targetBucket = math.min(numBuckets - 1, math.max(0, position.toInt))
+      var countBefore = 0L
+      var end = targetBucket
+      while (end > 0) {
+        countBefore += prefix(end - 1)
+        end = end & (end - 1)
+      }
+      var sum = countBefore.toDouble
+      // Interpolate inside target bucket
+      val fractionInBucket = position - targetBucket
+      sum += counts(targetBucket) * math.min(1.0, math.max(0.0, fractionInBucket))
+      sum / totalCount.toDouble
+    }
+  }
+
+  /**
+   * Estimates fraction of rows satisfying lower <= value <= upper.
+   */
+  def estimateSelectivityRange(lower: Double, upper: Double): Double = {
+    if (totalCount == 0L || lower > upper) return 0.0
+    // A point histogram is an exact atom, not a continuous bucket.
+    if (minVal == maxVal) return if (lower <= minVal && minVal <= upper) 1.0 else 0.0
+    val selUpper = estimateSelectivityLessOrEqual(upper)
+    val selLower = estimateSelectivityLessOrEqual(lower)
+    math.max(0.0, selUpper - selLower)
   }
 }
