@@ -20,9 +20,9 @@ final class EquiWidthHistogram(
   }
   private val counts = new Array[Long](numBuckets)
   // Pair adjacent buckets. The odd bucket prefix needs only the preceding even count;
-  // the Fenwick tree represents complete pairs, halving its storage and removing
+  // the Fenwick tree represents only complete pairs, halving its storage and removing
   // the even-index update without increasing the number of prefix terms.
-  private val prefix = new Array[Long](numBuckets / 2 + numBuckets % 2)
+  private val prefix = new Array[Long](numBuckets / 2)
   private var totalCount: Long = 0L
 
   def add(value: Double): Unit = {
