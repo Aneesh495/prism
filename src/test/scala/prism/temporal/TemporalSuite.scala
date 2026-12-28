@@ -47,6 +47,14 @@ class TemporalSuite extends FunSuite {
     assertEquals(SlidingWindow(5, 3).assignWindows(-1L).toList, List.empty[TimeWindow])
   }
 
+  test("Sliding windows cannot wrap a representable timestamp endpoint") {
+    assertEquals(SlidingWindow(1L, 2L).assignWindows(Long.MaxValue - 1L).toList,
+      List(TimeWindow(Long.MaxValue - 1L, Long.MaxValue)))
+    intercept[ArithmeticException] {
+      SlidingWindow(2L, 1L).assignWindows(Long.MaxValue)
+    }
+  }
+
   test("CEPPatternMatcher detects temporal sequences within time window") {
     val matcher = new CEPPatternMatcher()
 

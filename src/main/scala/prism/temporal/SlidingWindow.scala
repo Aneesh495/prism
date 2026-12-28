@@ -25,17 +25,20 @@ final case class SlidingWindow(size: Long, slide: Long) extends WindowDef {
   require(size > 0 && slide > 0, "Size and slide must be > 0")
 
   def assignWindows(time: Long): Seq[TimeWindow] = {
-    val lastStart = (time / slide) * slide
-    val firstStart = math.max(0L, lastStart - size + slide)
+    // Keep the established epoch-zero window domain. Walk backward over
+    // actual grid starts rather than deriving an unaligned first start
+    // from size; non-divisible sizes and gaps otherwise lose windows.
+    if (time < 0L) return Seq.empty
+    val lastStart = time - time % slide
     val windows = collection.mutable.ArrayBuffer[TimeWindow]()
-    var start = firstStart
-    while (start <= lastStart) {
-      if (time >= start && time < start + size) {
-        windows += TimeWindow(start, start + size)
-      }
-      start += slide
+    var start = lastStart
+    var done = false
+    while (!done && time - start < size) {
+      windows += TimeWindow(start, Math.addExact(start, size))
+      if (start < slide) done = true
+      else start -= slide
     }
-    windows.toSeq
+    windows.reverse.toSeq
   }
 }
 
