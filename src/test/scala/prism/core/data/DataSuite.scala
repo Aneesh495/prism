@@ -24,6 +24,27 @@ class DataSuite extends FunSuite {
     assert(s < sym)
   }
 
+  test("Mixed numeric datum order retains exact integer distinctions") {
+    val integers = Seq(Long.MinValue, Long.MinValue + 1, -9007199254740993L,
+      -1L, 0L, 1L, 9007199254740992L, 9007199254740993L, Long.MaxValue)
+    val floats = Seq(Double.NegativeInfinity, Long.MinValue.toDouble,
+      -9007199254740992.0, -1.5, -0.0, 0.0, 0.5, 1.5,
+      9007199254740992.0, Long.MaxValue.toDouble, Double.PositiveInfinity, Double.NaN)
+    for (i <- integers; f <- floats) {
+      val expected =
+        if (f.isNaN || f == Double.PositiveInfinity) -1
+        else if (f == Double.NegativeInfinity) 1
+        else if (i == 0L && java.lang.Double.doubleToRawLongBits(f) == Long.MinValue) 1
+        else java.math.BigDecimal.valueOf(i).compareTo(new java.math.BigDecimal(f))
+      val left = Datum.I64(i)
+      val right = Datum.F64(f)
+      assertEquals(math.signum(left.compare(right)), math.signum(expected), s"$i vs $f")
+      assertEquals(math.signum(right.compare(left)), -math.signum(expected), s"$f vs $i")
+    }
+    assert(Datum.I64(9007199254740993L) > Datum.F64(9007199254740992.0))
+    assert(Datum.I64(Long.MaxValue) < Datum.F64(Long.MaxValue.toDouble))
+  }
+
   test("Tuple projection, concatenation, and slicing") {
     val t = Tuple.of("alice", 30L, true, 4.5)
     assertEquals(t.arity, 4)

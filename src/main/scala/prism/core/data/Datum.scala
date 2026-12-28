@@ -14,6 +14,21 @@ sealed trait Datum extends Ordered[Datum] with Serializable {
 }
 
 object Datum {
+  // Compare against the exact represented floating value rather than first
+  // rounding a long to double. This preserves ordering above 2^53 and at
+  // the signed-64-bit endpoints. Keep Double.compare's signed-zero and NaN
+  // conventions when the integer and truncated floating value coincide.
+  private def compareLongDouble(integer: Long, floating: Double): Int = {
+    if (floating.isNaN || floating >= 9223372036854775808.0) -1
+    else if (floating < -9223372036854775808.0) 1
+    else {
+      val truncated = floating.toLong
+      val order = java.lang.Long.compare(integer, truncated)
+      if (order != 0) order
+      else java.lang.Double.compare(integer.toDouble, floating)
+    }
+  }
+
   final case class I64(value: Long) extends Datum {
     def typeName: String = "i64"
     def typePrecedence: Int = 2
@@ -22,7 +37,7 @@ object Datum {
 
     def compare(that: Datum): Int = that match {
       case I64(v) => java.lang.Long.compare(value, v)
-      case F64(v) => java.lang.Double.compare(value.toDouble, v)
+      case F64(v) => compareLongDouble(value, v)
       case _ => java.lang.Integer.compare(this.typePrecedence, that.typePrecedence)
     }
 
@@ -36,7 +51,7 @@ object Datum {
 
     def compare(that: Datum): Int = that match {
       case F64(v) => java.lang.Double.compare(value, v)
-      case I64(v) => java.lang.Double.compare(value, v.toDouble)
+      case I64(v) => -compareLongDouble(v, value)
       case _ => java.lang.Integer.compare(this.typePrecedence, that.typePrecedence)
     }
 
