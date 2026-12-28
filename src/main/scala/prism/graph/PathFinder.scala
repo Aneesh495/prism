@@ -72,25 +72,35 @@ object PathFinder {
   }
 
   def allPairsShortestPath(graph: PropertyGraph, numNodes: Int): Array[Array[Double]] = {
-    val dist = Array.fill(numNodes, numNodes)(Double.PositiveInfinity)
-    for (i <- 0 until numNodes) dist(i)(i) = 0.0
-
-    for (u <- 0 until numNodes) {
-      for (edge <- graph.getOutEdges(u)) {
-        val v = edge.to.toInt
-        if (v < numNodes) {
-          dist(u)(v) = math.min(dist(u)(v), 1.0)
-        }
-      }
+    require(numNodes >= 0, "node count must be nonnegative")
+    // All edges in this API have unit cost. Build the induced adjacency once,
+    // keeping Long vertex IDs in range before narrowing to array indices.
+    val adjacency = Array.tabulate(numNodes) { u =>
+      graph.getOutEdges(u.toLong).iterator.map(_.to)
+        .filter(v => v >= 0L && v < numNodes.toLong).map(_.toInt).toArray
     }
-
-    // Floyd-Warshall
-    for (k <- 0 until numNodes) {
-      for (i <- 0 until numNodes) {
-        for (j <- 0 until numNodes) {
-          if (dist(i)(k) + dist(k)(j) < dist(i)(j)) {
-            dist(i)(j) = dist(i)(k) + dist(k)(j)
+    val dist = Array.fill(numNodes, numNodes)(Double.PositiveInfinity)
+    val queue = new Array[Int](numNodes)
+    for (source <- 0 until numNodes) {
+      val row = dist(source)
+      row(source) = 0.0
+      queue(0) = source
+      var front = 0
+      var back = 1
+      while (front < back) {
+        val u = queue(front)
+        front += 1
+        val next = row(u) + 1.0
+        val neighbors = adjacency(u)
+        var k = 0
+        while (k < neighbors.length) {
+          val v = neighbors(k)
+          if (row(v) == Double.PositiveInfinity) {
+            row(v) = next
+            queue(back) = v
+            back += 1
           }
+          k += 1
         }
       }
     }
