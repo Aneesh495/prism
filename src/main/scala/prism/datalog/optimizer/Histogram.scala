@@ -19,12 +19,19 @@ final class EquiWidthHistogram(
     distance / width * numBuckets
   }
   private val counts = new Array[Long](numBuckets)
+  // Zero-based Fenwick tree: exact disjoint prefix sums, updated on each observation.
+  private val prefix = new Array[Long](numBuckets)
   private var totalCount: Long = 0L
 
   def add(value: Double): Unit = {
     if (value >= minVal && value <= maxVal) {
       val idx = if (value == maxVal) numBuckets - 1 else math.min(numBuckets - 1, math.max(0, bucketPosition(value).toInt))
       counts(idx) += 1
+      var i = idx
+      while (i < numBuckets) {
+        prefix(i) += 1
+        i = i | (i + 1)
+      }
       totalCount += 1
     }
   }
@@ -40,12 +47,13 @@ final class EquiWidthHistogram(
     else {
       val position = bucketPosition(upper)
       val targetBucket = math.min(numBuckets - 1, math.max(0, position.toInt))
-      var sum = 0.0
-      var i = 0
-      while (i < targetBucket) {
-        sum += counts(i)
-        i += 1
+      var countBefore = 0L
+      var end = targetBucket
+      while (end > 0) {
+        countBefore += prefix(end - 1)
+        end = end & (end - 1)
       }
+      var sum = countBefore.toDouble
       // Interpolate inside target bucket
       val fractionInBucket = position - targetBucket
       sum += counts(targetBucket) * math.min(1.0, math.max(0.0, fractionInBucket))
