@@ -1,6 +1,17 @@
 package prism.datalog.optimizer
 
 final class HistogramSuite extends munit.FunSuite {
+  test("invalid histogram endpoints and NaN predicates are rejected without losing infinite query sentinels") {
+    intercept[IllegalArgumentException] { new EquiWidthHistogram(Double.NegativeInfinity, 1.0, 4) }
+    intercept[IllegalArgumentException] { new EquiWidthHistogram(0.0, Double.PositiveInfinity, 4) }
+    val histogram = new EquiWidthHistogram(-1.0, 1.0, 4)
+    histogram.add(0.25)
+    intercept[IllegalArgumentException] { histogram.estimateSelectivityLessOrEqual(Double.NaN) }
+    intercept[IllegalArgumentException] { histogram.estimateSelectivityRange(Double.NaN, 1.0) }
+    intercept[IllegalArgumentException] { histogram.estimateSelectivityRange(-1.0, Double.NaN) }
+    assertEquals(histogram.estimateSelectivityLessOrEqual(Double.NegativeInfinity), 0.0)
+    assertEquals(histogram.estimateSelectivityLessOrEqual(Double.PositiveInfinity), 1.0)
+  }
   test("finite endpoints spanning the full double range stay usable") {
     val hi = Double.MaxValue
     val histogram = new EquiWidthHistogram(-hi, hi, 4)
