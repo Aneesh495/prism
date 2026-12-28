@@ -119,4 +119,68 @@ final class HistogramSuite extends munit.FunSuite {
     }
     println(f"Histogram query-heavy workload: 4096 identical estimates; paired scan ${old.sorted.apply(1)}%.3f -> Fenwick ${updated.sorted.apply(1)}%.3f ms (update cost excluded)")
   }
+  test("paired Fenwick storage preserves full mixed-workload input and query parity") {
+    val n = 32769
+    val random = new scala.util.Random(68271L)
+    val values = Array.fill(48000)(random.nextInt(n).toDouble + 0.25)
+    val queries = Array.fill(48000)(random.nextInt(n).toDouble + 0.5)
+    // Prior single-bucket Fenwick implementation, with the same interpolation.
+    def baseline(stride: Int): Array[Double] = {
+      val counts = new Array[Long](n)
+      val tree = new Array[Long](n)
+      var total = 0L
+      def add(v: Double): Unit = {
+        val index = (v / n * n).toInt
+        counts(index) += 1
+        var i = index
+        while (i < n) { tree(i) += 1; i = i | (i + 1) }
+        total += 1
+      }
+      def query(v: Double): Double = {
+        val position = v / n * n
+        val index = position.toInt
+        var sum = 0L
+        var end = index
+        while (end > 0) { sum += tree(end - 1); end = end & (end - 1) }
+        (sum.toDouble + counts(index) * (position - index)) / total
+      }
+      val out = new Array[Double](values.length / stride)
+      for (i <- values.indices) {
+        add(values(i))
+        if (i % stride == stride - 1) out(i / stride) = query(queries(i))
+      }
+      out
+    }
+    def paired(stride: Int): Array[Double] = {
+      val histogram = new EquiWidthHistogram(0.0, n.toDouble, n)
+      val out = new Array[Double](values.length / stride)
+      for (i <- values.indices) {
+        histogram.add(values(i))
+        if (i % stride == stride - 1) out(i / stride) = histogram.estimateSelectivityLessOrEqual(queries(i))
+      }
+      assertEquals(histogram.total, values.length.toLong)
+      out
+    }
+    for (stride <- List(1, 8, 64)) {
+      def timed(f: () => Array[Double]): (Array[Double], Double) = {
+        val start = System.nanoTime()
+        val out = f()
+        (out, (System.nanoTime() - start) / 1e6)
+      }
+      assert(baseline(stride).sameElements(paired(stride)))
+      val old = Array.ofDim[Double](5)
+      val fresh = Array.ofDim[Double](5)
+      for (rep <- 0 until 5) {
+        val (a, b) = if (rep % 2 == 0) {
+          val x = timed(() => baseline(stride)); val y = timed(() => paired(stride)); (x, y)
+        } else {
+          val y = timed(() => paired(stride)); val x = timed(() => baseline(stride)); (x, y)
+        }
+        assert(a._1.sameElements(b._1))
+        old(rep) = a._2
+        fresh(rep) = b._2
+      }
+      println(f"Histogram mixed stride ${stride}: 48000 updates, ${values.length / stride} identical queries; paired ${old.sorted.apply(2)}%.3f -> ${fresh.sorted.apply(2)}%.3f ms")
+    }
+  }
 }
