@@ -132,4 +132,19 @@ class LatticeSuite extends FunSuite {
     assertEquals(start.advance(0, 1L), Timestamp(Long.MinValue + 1, 3L))
     assertEquals(Timestamp.Zero.advance(2, Long.MaxValue), Timestamp(0L, 0L, Long.MaxValue))
   }
+  test("Capability overflow cannot prematurely advance a live frontier") {
+    val tracker = new FrontierTracker()
+    val first = Timestamp(1L, 0L)
+    val later = Timestamp(2L, 0L)
+    tracker.update(first, Long.MaxValue)
+    tracker.update(later, 1L)
+    assertEquals(tracker.currentFrontier(), Antichain(first))
+    intercept[ArithmeticException] { tracker.update(first, 1L) }
+    assertEquals(tracker.currentFrontier(), Antichain(first))
+    assert(!tracker.isIdle)
+    tracker.update(first, -Long.MaxValue)
+    assertEquals(tracker.currentFrontier(), Antichain(later))
+    tracker.update(later, -1L)
+    assert(tracker.isIdle)
+  }
 }

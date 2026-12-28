@@ -102,7 +102,9 @@ final class FrontierTracker {
   def update(ts: Timestamp, delta: Long): Unit = synchronized {
     if (delta != 0L) {
       val curr = capabilities.getOrElse(ts, 0L)
-      val updated = curr + delta
+      // Overflow must reject the update before mutating capability counts or
+      // invalidating the cached frontier. Wrapping would discharge live work.
+      val updated = Math.addExact(curr, delta)
       if (updated <= 0L) {
         capabilities.remove(ts)
       } else {
