@@ -158,4 +158,52 @@ class GraphSuite extends FunSuite {
     }
   }
 
+  test("unit-cost all-pairs sparse traversal agrees with literal Floyd-Warshall") {
+    def previous(g: PropertyGraph, n: Int): Array[Array[Double]] = {
+      val d = Array.fill(n, n)(Double.PositiveInfinity)
+      for (i <- 0 until n) d(i)(i) = 0.0
+      for (i <- 0 until n; edge <- g.getOutEdges(i.toLong)) {
+        val v = edge.to
+        if (v >= 0L && v < n.toLong) d(i)(v.toInt) = math.min(d(i)(v.toInt), 1.0)
+      }
+      for (k <- 0 until n; i <- 0 until n; j <- 0 until n)
+        if (d(i)(k) + d(k)(j) < d(i)(j)) d(i)(j) = d(i)(k) + d(k)(j)
+      d
+    }
+    val rng = new scala.util.Random(1735)
+    for (trial <- 0 until 64) {
+      val n = trial % 18
+      val g = new PropertyGraph()
+      for (i <- 0 until n) g.addVertex(i.toLong)
+      var id = 0L
+      for (i <- 0 until n; j <- 0 until n if rng.nextInt(5) == 0) {
+        g.addEdge(id, i.toLong, j.toLong, "LINK")
+        id += 1
+      }
+      assertEquals(PathFinder.allPairsShortestPath(g, n).map(_.toList).toList,
+        previous(g, n).map(_.toList).toList)
+    }
+    val n = 256
+    val g = new PropertyGraph()
+    for (i <- 0 until n) g.addVertex(i.toLong)
+    for (i <- 0 until n) {
+      val next = (i / 8) * 8 + (i + 1) % 8
+      g.addEdge(i.toLong, i.toLong, next.toLong, "LINK")
+    }
+    val before = System.nanoTime()
+    val old = previous(g, n)
+    val middle = System.nanoTime()
+    val current = PathFinder.allPairsShortestPath(g, n)
+    val after = System.nanoTime()
+    assertEquals(current.map(_.toList).toList, old.map(_.toList).toList)
+    assertEquals(current.map(_.count(java.lang.Double.isFinite)).sum, 2048)
+    g.addVertex(4294967296L)
+    g.addVertex(-1L)
+    g.addEdge(1000L, 7L, 4294967296L, "LINK")
+    g.addEdge(1001L, 7L, -1L, "LINK")
+    assertEquals(PathFinder.allPairsShortestPath(g, n).map(_.toList).toList,
+      current.map(_.toList).toList)
+    println(s"APSP sparse clusters: ${n.toLong*n*n} Floyd candidate cells, 2048 reachable-edge visits, old_ms=${(middle-before)/1e6}, new_ms=${(after-middle)/1e6}")
+  }
+
 }
