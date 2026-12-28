@@ -8,6 +8,7 @@ final class EquiWidthHistogram(
   val maxVal: Double,
   val numBuckets: Int
 ) extends Serializable {
+  require(java.lang.Double.isFinite(minVal) && java.lang.Double.isFinite(maxVal), "Histogram endpoints must be finite")
   require(maxVal >= minVal, "maxVal must be >= minVal")
   require(numBuckets > 0, "numBuckets must be > 0")
 
@@ -44,6 +45,7 @@ final class EquiWidthHistogram(
    * Estimates fraction of rows satisfying value <= upper.
    */
   def estimateSelectivityLessOrEqual(upper: Double): Double = {
+    require(!upper.isNaN, "Histogram predicate cannot be NaN")
     if (totalCount == 0L || upper < minVal) 0.0
     else if (upper >= maxVal) 1.0
     else {
@@ -68,6 +70,7 @@ final class EquiWidthHistogram(
    * Estimates fraction of rows satisfying lower <= value <= upper.
    */
   def estimateSelectivityRange(lower: Double, upper: Double): Double = {
+    require(!lower.isNaN && !upper.isNaN, "Histogram predicate cannot be NaN")
     if (totalCount == 0L || lower > upper) return 0.0
     // A point histogram is an exact atom, not a continuous bucket.
     if (minVal == maxVal) return if (lower <= minVal && minVal <= upper) 1.0 else 0.0
