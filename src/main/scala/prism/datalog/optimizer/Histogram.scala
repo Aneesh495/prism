@@ -30,7 +30,7 @@ final class EquiWidthHistogram(
       val idx = if (value == maxVal) numBuckets - 1 else math.min(numBuckets - 1, math.max(0, bucketPosition(value).toInt))
       counts(idx) += 1
       var i = idx / 2
-      while (i < numBuckets) {
+      while (i < prefix.length) {
         prefix(i) += 1
         i = i | (i + 1)
       }
