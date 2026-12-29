@@ -106,4 +106,39 @@ class WindowSuite extends FunSuite {
     assertEquals(mergedSessions.head.endTime, 500L)
     assertEquals(mergedSessions.head.eventCount, 6L)
   }
+
+  test("interval joins keep adjacent signed-boundary timestamps in both arrival orders") {
+    val key = Datum.Str("edge")
+    def batch(times: Long*) = Batch.fromSeq(times.map(time =>
+      Delta(Tuple(key, Datum.I64(time)), Timestamp(1L), 1L)))
+    def fresh = new IntervalJoin[Long](0, 0, 1, 1, 10L, 10L)
+    for ((center, near, far, outside) <- List(
+      (Long.MinValue, Long.MinValue + 10L, Long.MaxValue, Long.MinValue + 11L),
+      (Long.MaxValue, Long.MaxValue - 10L, Long.MinValue, Long.MaxValue - 11L))) {
+      val leftFirst = fresh
+      leftFirst.processLeft(batch(center))
+      val rightResult = leftFirst.processRight(batch(near, far, outside))
+      assertEquals(rightResult.length, 1)
+      assertEquals(rightResult.head.data(3), Datum.I64(near))
+      val rightFirst = fresh
+      rightFirst.processRight(batch(near, far, outside))
+      val leftResult = rightFirst.processLeft(batch(center))
+      assertEquals(leftResult.length, 1)
+      assertEquals(leftResult.head.data(3), Datum.I64(near))
+    }
+  }
+
+  test("session boundaries do not wrap across the signed timestamp domain") {
+    val key = Datum.Str("edge")
+    val sessionizer = new Sessionizer(0, 1, 10L)
+    val times = List(Long.MinValue, Long.MaxValue, Long.MinValue + 10L,
+      Long.MaxValue - 10L, Long.MinValue + 20L, Long.MaxValue - 20L)
+    for (time <- times)
+      sessionizer.addEvents(Batch.fromSeq(List(Delta(
+        Tuple(key, Datum.I64(time)), Timestamp(1L), 1L))))
+    val actual = sessionizer.getSessions(key)
+    assertEquals(actual.map(s => (s.startTime, s.endTime, s.eventCount)),
+      Seq((Long.MinValue, Long.MinValue + 20L, 3L),
+        (Long.MaxValue - 20L, Long.MaxValue, 3L)))
+  }
 }

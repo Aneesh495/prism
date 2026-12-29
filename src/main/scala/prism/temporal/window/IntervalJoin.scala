@@ -48,7 +48,7 @@ final class IntervalJoin[R: Semiring](
       // 1. Probe right state S
       stateS.get(key).foreach { sList =>
         for ((timeS, tupS, weightS) <- sList) {
-          if (timeS >= timeR - lowerBoundMillis && timeS <= timeR + upperBoundMillis) {
+          if (SignedTimeBounds.contains(timeS, timeR, timeR, lowerBoundMillis, upperBoundMillis)) {
             val joinedTup = delta.data.concat(tupS)
             val combinedWeight = sr.times(weightR, weightS)
             if (!sr.isZero(combinedWeight)) {
@@ -81,7 +81,7 @@ final class IntervalJoin[R: Semiring](
       // 1. Probe left state R
       stateR.get(key).foreach { rList =>
         for ((timeR, tupR, weightR) <- rList) {
-          if (timeS >= timeR - lowerBoundMillis && timeS <= timeR + upperBoundMillis) {
+          if (SignedTimeBounds.contains(timeS, timeR, timeR, lowerBoundMillis, upperBoundMillis)) {
             val joinedTup = tupR.concat(delta.data)
             val combinedWeight = sr.times(weightR, weightS)
             if (!sr.isZero(combinedWeight)) {
@@ -107,4 +107,16 @@ final class IntervalJoin[R: Semiring](
     stateR.clear()
     stateS.clear()
   }
+}
+
+/** Closed event-time bounds clipped to the representable signed time domain. */
+private[window] object SignedTimeBounds {
+  private def lower(value: Long, gap: Long): Long =
+    if (value < Long.MinValue + gap) Long.MinValue else value - gap
+
+  private def upper(value: Long, gap: Long): Long =
+    if (value > Long.MaxValue - gap) Long.MaxValue else value + gap
+
+  def contains(time: Long, start: Long, end: Long, before: Long, after: Long): Boolean =
+    time >= lower(start, before) && time <= upper(end, after)
 }
