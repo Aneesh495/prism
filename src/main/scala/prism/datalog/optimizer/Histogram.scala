@@ -41,6 +41,17 @@ final class EquiWidthHistogram(
 
   def total: Long = totalCount
 
+  private def countBefore(bucket: Int): Long = {
+    var count = 0L
+    var end = bucket >>> 1
+    if ((bucket & 1) != 0) count += counts(bucket - 1)
+    while (end > 0) {
+      count += prefix(end - 1)
+      end = end & (end - 1)
+    }
+    count
+  }
+
   /**
    * Estimates fraction of rows satisfying value <= upper.
    */
@@ -51,14 +62,7 @@ final class EquiWidthHistogram(
     else {
       val position = bucketPosition(upper)
       val targetBucket = math.min(numBuckets - 1, math.max(0, position.toInt))
-      var countBefore = 0L
-      var end = targetBucket >>> 1
-      if ((targetBucket & 1) != 0) countBefore += counts(targetBucket - 1)
-      while (end > 0) {
-        countBefore += prefix(end - 1)
-        end = end & (end - 1)
-      }
-      var sum = countBefore.toDouble
+      var sum = countBefore(targetBucket).toDouble
       // Interpolate inside target bucket
       val fractionInBucket = position - targetBucket
       sum += counts(targetBucket) * math.min(1.0, math.max(0.0, fractionInBucket))
@@ -74,8 +78,23 @@ final class EquiWidthHistogram(
     if (totalCount == 0L || lower > upper) return 0.0
     // A point histogram is an exact atom, not a continuous bucket.
     if (minVal == maxVal) return if (lower <= minVal && minVal <= upper) 1.0 else 0.0
-    val selUpper = estimateSelectivityLessOrEqual(upper)
-    val selLower = estimateSelectivityLessOrEqual(lower)
-    math.max(0.0, selUpper - selLower)
+    if (upper < minVal || lower > maxVal) return 0.0
+    val lo = if (lower <= minVal) 0.0 else bucketPosition(lower)
+    val hi = if (upper >= maxVal) numBuckets.toDouble else bucketPosition(upper)
+    val loBucket = math.min(numBuckets - 1, math.max(0, lo.toInt))
+    val hiBucket = math.min(numBuckets - 1, math.max(0, hi.toInt))
+    val loFraction = math.min(1.0, math.max(0.0, lo - loBucket))
+    val hiFraction = math.min(1.0, math.max(0.0, hi - hiBucket))
+
+    // Integrate only the overlapping bucket mass. Subtract exact integer
+    // prefixes for complete buckets before normalizing; subtracting two
+    // rounded CDFs near one can otherwise erase small but positive ranges.
+    val mass =
+      if (loBucket == hiBucket) counts(loBucket) * math.max(0.0, hiFraction - loFraction)
+      else {
+        val full = countBefore(hiBucket) - countBefore(loBucket + 1)
+        counts(loBucket) * (1.0 - loFraction) + full.toDouble + counts(hiBucket) * hiFraction
+      }
+    math.min(1.0, math.max(0.0, mass / totalCount.toDouble))
   }
 }

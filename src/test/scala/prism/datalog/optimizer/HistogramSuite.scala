@@ -110,7 +110,15 @@ final class HistogramSuite extends munit.FunSuite {
           val w = random.nextInt(buckets + 2) - 1 + 0.75
           assertEquals(histogram.estimateSelectivityLessOrEqual(v), literal(v))
           val (lo, hi) = (math.min(v, w), math.max(v, w))
-          assertEquals(histogram.estimateSelectivityRange(lo, hi), math.max(0.0, literal(hi) - literal(lo)))
+          // Independent literal integral over each bucket, avoiding the
+          // same cumulative-probability subtraction as the old algorithm.
+          val left = math.max(0.0, lo / buckets.toDouble * buckets)
+          val right = math.min(buckets.toDouble, hi / buckets.toDouble * buckets)
+          val integral = counts.indices.map { i =>
+            counts(i).toDouble * math.max(0.0, math.min(right, i + 1.0) - math.max(left, i.toDouble))
+          }.sum
+          val expected = if (total == 0L) 0.0 else integral / total.toDouble
+          assertEqualsDouble(histogram.estimateSelectivityRange(lo, hi), expected, 1e-14)
         }
       }
       assertEquals(histogram.total, total)
