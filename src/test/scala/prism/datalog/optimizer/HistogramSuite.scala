@@ -55,6 +55,31 @@ final class HistogramSuite extends munit.FunSuite {
     assertEquals(point.estimateSelectivityLessOrEqual(49.0), 0.0)
     assertEquals(point.estimateSelectivityLessOrEqual(50.0), 1.0)
   }
+  test("narrow range estimates retain probability beside a nearly full CDF") {
+    val histogram = new EquiWidthHistogram(0.0, 1.0, 4)
+    for (_ <- 0 until 1023) histogram.add(0.125)
+    histogram.add(0.875)
+    val lower = 0.875
+    val upper = java.lang.Math.nextUp(lower)
+    // Last bucket has one observation and width 1/4. Compute its
+    // continuous mass directly, not by subtracting two rounded CDFs.
+    val expected = (upper - lower) * 4.0 / 1024.0
+    assert(expected > 0.0)
+    assertEquals(histogram.estimateSelectivityLessOrEqual(upper),
+      histogram.estimateSelectivityLessOrEqual(lower))
+    assertEquals(histogram.estimateSelectivityRange(lower, upper), expected)
+    // A boundary-straddling interval contains tails of adjacent buckets.
+    val two = new EquiWidthHistogram(0.0, 1.0, 4)
+    for (_ <- 0 until 1022) two.add(0.125)
+    two.add(0.625)
+    two.add(0.875)
+    val lo = java.lang.Math.nextDown(0.75)
+    val hi = java.lang.Math.nextUp(0.75)
+    assertEquals(two.estimateSelectivityRange(lo, hi), (hi - lo) * 4.0 / 1024.0)
+    assertEquals(two.estimateSelectivityRange(-1.0, 2.0), 1.0)
+    assertEquals(two.estimateSelectivityRange(1.1, 2.0), 0.0)
+  }
+
   test("interleaved histogram updates preserve literal prefix and range estimates") {
     val random = new scala.util.Random(1817L)
     for (buckets <- List(1, 2, 3, 7, 16, 31, 64, 257)) {
