@@ -32,7 +32,8 @@ final class Sessionizer(
   }
 
   /**
-   * Ingests a batch of events and returns the updated set of sessions for affected keys.
+   * Ingests positive event multiplicities and returns the updated sessions for affected keys.
+   * Nonpositive deltas are ignored by this insertion-only sessionizer.
    */
   def addEvents(batch: Batch[Tuple, Long]): Map[Datum, Seq[Session]] = synchronized {
     val affectedKeys = mutable.Set[Datum]()
@@ -43,13 +44,13 @@ final class Sessionizer(
       affectedKeys += key
 
       val keySessions = sessions.getOrElseUpdate(key, mutable.ArrayBuffer())
-      insertEvent(keySessions, key, time)
+      insertEvent(keySessions, key, time, delta.weight)
     }
 
     affectedKeys.map(k => k -> sessions(k).toSeq).toMap
   }
 
-  private def insertEvent(buf: mutable.ArrayBuffer[Session], key: Datum, time: Long): Unit = {
+  private def insertEvent(buf: mutable.ArrayBuffer[Session], key: Datum, time: Long, multiplicity: Long): Unit = {
     // Check if event extends or merges existing sessions
     val overlapping = mutable.ArrayBuffer[Int]()
 
@@ -65,20 +66,20 @@ final class Sessionizer(
 
     if (overlapping.isEmpty) {
       // Create new singleton session
-      val newSession = Session(key, time, time, 1L)
+      val newSession = Session(key, time, time, multiplicity)
       buf += newSession
       buf.sortInPlaceBy(_.startTime)
     } else {
       // Merge all overlapping sessions with this new event
       var minStart = time
       var maxEnd = time
-      var totalCount = 1L
+      var totalCount = multiplicity
 
       for (idx <- overlapping) {
         val s = buf(idx)
         minStart = math.min(minStart, s.startTime)
         maxEnd = math.max(maxEnd, s.endTime)
-        totalCount += s.eventCount
+        totalCount = Math.addExact(totalCount, s.eventCount)
       }
 
       // Remove overlapping in reverse order

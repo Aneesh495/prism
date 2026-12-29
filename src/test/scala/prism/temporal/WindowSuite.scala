@@ -141,4 +141,30 @@ class WindowSuite extends FunSuite {
       Seq((Long.MinValue, Long.MinValue + 20L, 3L),
         (Long.MaxValue - 20L, Long.MaxValue, 3L)))
   }
+  test("session counts preserve positive differential multiplicity when bridging") {
+    val key = Datum.Str("weighted")
+    val s = new Sessionizer(0, 1, 10L)
+    def event(time: Long, weight: Long) =
+      Delta(Tuple(key, Datum.I64(time)), Timestamp(1L), weight)
+    s.addEvents(Batch.fromSeq(List(event(10L, 3L), event(30L, 7L))))
+    assertEquals(s.getSessions(key).map(_.eventCount), Seq(3L, 7L))
+    s.addEvents(Batch.fromSeq(List(event(20L, 4L), event(20L, 0L))))
+    val merged = s.getSessions(key)
+    assertEquals(merged.map(x => (x.startTime, x.endTime, x.eventCount)), Seq((10L, 30L, 14L)))
+  }
+
+  test("session count overflow rejects the event without changing its interval") {
+    val key = Datum.Str("count-limit")
+    val s = new Sessionizer(0, 1, 10L)
+    def event(time: Long, weight: Long) =
+      Batch.fromSeq(List(Delta(Tuple(key, Datum.I64(time)), Timestamp(1L), weight)))
+    s.addEvents(event(10L, Long.MaxValue))
+    val before = s.getSessions(key)
+    intercept[ArithmeticException] {
+      s.addEvents(event(11L, 1L))
+    }
+    assertEquals(s.getSessions(key), before)
+    assertEquals(before.head.eventCount, Long.MaxValue)
+  }
+
 }
