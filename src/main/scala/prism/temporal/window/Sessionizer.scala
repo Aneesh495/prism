@@ -57,7 +57,7 @@ final class Sessionizer(
     while (i < buf.length) {
       val s = buf(i)
       // An event belongs to session s if time is within [s.startTime - gap, s.endTime + gap]
-      if (time >= s.startTime - gapTimeoutMillis && time <= s.endTime + gapTimeoutMillis) {
+      if (SignedTimeBounds.contains(time, s.startTime, s.endTime, gapTimeoutMillis, gapTimeoutMillis)) {
         overlapping += i
       }
       i += 1
