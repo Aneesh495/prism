@@ -55,6 +55,31 @@ final class HistogramSuite extends munit.FunSuite {
     assertEquals(point.estimateSelectivityLessOrEqual(49.0), 0.0)
     assertEquals(point.estimateSelectivityLessOrEqual(50.0), 1.0)
   }
+  test("narrow range estimates retain probability beside a nearly full CDF") {
+    val histogram = new EquiWidthHistogram(0.0, 1.0, 4)
+    for (_ <- 0 until 1023) histogram.add(0.125)
+    histogram.add(0.875)
+    val lower = 0.875
+    val upper = java.lang.Math.nextUp(lower)
+    // Last bucket has one observation and width 1/4. Compute its
+    // continuous mass directly, not by subtracting two rounded CDFs.
+    val expected = (upper - lower) * 4.0 / 1024.0
+    assert(expected > 0.0)
+    assertEquals(histogram.estimateSelectivityLessOrEqual(upper),
+      histogram.estimateSelectivityLessOrEqual(lower))
+    assertEquals(histogram.estimateSelectivityRange(lower, upper), expected)
+    // A boundary-straddling interval contains tails of adjacent buckets.
+    val two = new EquiWidthHistogram(0.0, 1.0, 4)
+    for (_ <- 0 until 1022) two.add(0.125)
+    two.add(0.625)
+    two.add(0.875)
+    val lo = java.lang.Math.nextDown(0.75)
+    val hi = java.lang.Math.nextUp(0.75)
+    assertEquals(two.estimateSelectivityRange(lo, hi), (hi - lo) * 4.0 / 1024.0)
+    assertEquals(two.estimateSelectivityRange(-1.0, 2.0), 1.0)
+    assertEquals(two.estimateSelectivityRange(1.1, 2.0), 0.0)
+  }
+
   test("interleaved histogram updates preserve literal prefix and range estimates") {
     val random = new scala.util.Random(1817L)
     for (buckets <- List(1, 2, 3, 7, 16, 31, 64, 257)) {
@@ -85,7 +110,15 @@ final class HistogramSuite extends munit.FunSuite {
           val w = random.nextInt(buckets + 2) - 1 + 0.75
           assertEquals(histogram.estimateSelectivityLessOrEqual(v), literal(v))
           val (lo, hi) = (math.min(v, w), math.max(v, w))
-          assertEquals(histogram.estimateSelectivityRange(lo, hi), math.max(0.0, literal(hi) - literal(lo)))
+          // Independent literal integral over each bucket, avoiding the
+          // same cumulative-probability subtraction as the old algorithm.
+          val left = math.max(0.0, lo / buckets.toDouble * buckets)
+          val right = math.min(buckets.toDouble, hi / buckets.toDouble * buckets)
+          val integral = counts.indices.map { i =>
+            counts(i).toDouble * math.max(0.0, math.min(right, i + 1.0) - math.max(left, i.toDouble))
+          }.sum
+          val expected = if (total == 0L) 0.0 else integral / total.toDouble
+          assertEqualsDouble(histogram.estimateSelectivityRange(lo, hi), expected, 1e-14)
         }
       }
       assertEquals(histogram.total, total)
