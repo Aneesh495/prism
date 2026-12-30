@@ -39,6 +39,11 @@ jobs:
               raise SystemExit("Prism CI did not execute any tests")
           print(f"Verified {ran} executed Scala test cases")
           PY
+      - name: Independently replay installed graph transaction CLI
+        run: |
+          set -o pipefail
+          sbt -Dsbt.log.noformat=true -batch package "show Runtime / dependencyClasspath" | tee /tmp/prism-graph-classpath.txt
+          python3 scripts/verify-graph-cli.py /tmp/prism-graph-classpath.txt
       - name: Replay offline finite-grid study entrypoint
         run: |
           set -o pipefail

@@ -43,3 +43,27 @@ is promised.
 ## Differential relation projection
 
 `GraphSnapshot.relationDelta(before, after)` emits signed counts of the existing `(from, to, label)` relation. Distinct edge IDs may share a tuple; deleting one parallel edge must subtract one, not erase the fact while another remains. Results are sorted tuples, excluding zero differences. Apply positive and negative counts to an existing local differential Datalog relation using its insert/retract APIs. This is not a transaction across both engines; callers must control evaluation boundaries.
+
+## Offline transaction replay CLI
+
+Use the ordinary native Scala build to replay a bounded synthetic transaction file:
+
+```text
+V 1 A
+V 2 B
+E 7 1 2 LINK
+E 8 1 2 LINK
+COMMIT
+DE 7
+COMMIT
+```
+
+Save it as a local text file, then run `sbt "runMain prism.graph.GraphDeltaMain /path/to/graph.txt"`.
+Each COMMIT applies one validated graph delta and emits a deterministic JSON
+snapshot, signed relation changes and multiset counts. V and E upsert an ID;
+DV and DE remove IDs. Labels use ASCII letters, digits or underscore, up to
+24 characters. Input is limited to 64 KiB, 512 commands and 128 transactions.
+A rejected input exits nonzero without printing a partial success stream.
+The CLI compares the actual native Datalog projection to the graph relation
+after each transaction. It is a local in-memory replay, not a database or
+distributed commit protocol.
