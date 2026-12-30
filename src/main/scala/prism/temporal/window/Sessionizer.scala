@@ -24,6 +24,8 @@ final class Sessionizer(
 
   // Key -> list of active sessions sorted by startTime
   private val sessions = mutable.Map[Datum, mutable.ArrayBuffer[Session]]()
+  private var comparisons = 0L
+  private[prism] def insertionComparisons: Long = synchronized { comparisons }
 
   private def extractTime(tup: Tuple): Long = tup(timestampCol) match {
     case Datum.I64(v) => v
@@ -51,46 +53,39 @@ final class Sessionizer(
   }
 
   private def insertEvent(buf: mutable.ArrayBuffer[Session], key: Datum, time: Long, multiplicity: Long): Unit = {
-    // Check if event extends or merges existing sessions
-    val overlapping = mutable.ArrayBuffer[Int]()
-
-    var i = 0
-    while (i < buf.length) {
-      val s = buf(i)
-      // An event belongs to session s if time is within [s.startTime - gap, s.endTime + gap]
-      if (SignedTimeBounds.contains(time, s.startTime, s.endTime, gapTimeoutMillis, gapTimeoutMillis)) {
-        overlapping += i
-      }
-      i += 1
+    // Sorted disjoint sessions have monotone start and end coordinates.
+    val low = if (time < Long.MinValue + gapTimeoutMillis) Long.MinValue
+      else time - gapTimeoutMillis
+    val high = if (time > Long.MaxValue - gapTimeoutMillis) Long.MaxValue
+      else time + gapTimeoutMillis
+    var lo = 0
+    var hi = buf.length
+    while (lo < hi) {
+      val mid = lo + (hi - lo) / 2
+      comparisons += 1
+      if (buf(mid).endTime < low) lo = mid + 1
+      else hi = mid
     }
-
-    if (overlapping.isEmpty) {
-      // Create new singleton session
-      val newSession = Session(key, time, time, multiplicity)
-      buf += newSession
-      buf.sortInPlaceBy(_.startTime)
-    } else {
-      // Merge all overlapping sessions with this new event
-      var minStart = time
-      var maxEnd = time
-      var totalCount = multiplicity
-
-      for (idx <- overlapping) {
-        val s = buf(idx)
-        minStart = math.min(minStart, s.startTime)
-        maxEnd = math.max(maxEnd, s.endTime)
-        totalCount = Math.addExact(totalCount, s.eventCount)
+    val first = lo
+    var end = first
+    var minStart = time
+    var maxEnd = time
+    var totalCount = multiplicity
+    var scanning = true
+    while (end < buf.length && scanning) {
+      comparisons += 1
+      val session = buf(end)
+      if (session.startTime > high) scanning = false
+      else {
+        minStart = math.min(minStart, session.startTime)
+        maxEnd = math.max(maxEnd, session.endTime)
+        totalCount = Math.addExact(totalCount, session.eventCount)
+        end += 1
       }
-
-      // Remove overlapping in reverse order
-      for (idx <- overlapping.reverse) {
-        buf.remove(idx)
-      }
-
-      val merged = Session(key, minStart, maxEnd, totalCount)
-      buf += merged
-      buf.sortInPlaceBy(_.startTime)
     }
+    // Complete checked arithmetic before mutation; no whole-buffer sort.
+    if (end > first) buf.remove(first, end - first)
+    buf.insert(first, Session(key, minStart, maxEnd, totalCount))
   }
 
   def getSessions(key: Datum): Seq[Session] = synchronized {
