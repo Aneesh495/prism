@@ -244,4 +244,80 @@ class GraphSuite extends FunSuite {
     assertEquals(g.getEdge(9L), Some(again))
   }
 
+  test("indexed mutation and cascade deletion match an independent canonical model") {
+    val g = new PropertyGraph()
+    val rnd = new scala.util.Random(20301230)
+    val ids = Vector(-5L, 0L, 1L, 2L, 3L, 4294967296L)
+    val labels = Vector("A", "B", "C")
+    var vs = Map.empty[Long, Vertex]
+    var es = Map.empty[Long, Edge]
+    var comparisons = 0
+    for (step <- 0 until 512) {
+      val a = ids(rnd.nextInt(ids.size))
+      val b = ids(rnd.nextInt(ids.size))
+      val id = rnd.nextInt(15).toLong
+      rnd.nextInt(4) match {
+        case 0 =>
+          val ls = labels.filter(_ => rnd.nextBoolean()).toSet
+          val v = Vertex(a, ls, Map("step" -> Datum.I64(step.toLong)))
+          assertEquals(g.addVertex(a, ls, v.properties), v)
+          vs = vs.updated(a, v)
+        case 1 =>
+          if (vs.contains(a) && vs.contains(b)) {
+            val e = Edge(id, a, b, "E", Map("step" -> Datum.I64(step.toLong)))
+            assertEquals(g.addEdge(id, a, b, e.label, e.properties), e)
+            es = es.updated(id, e)
+          } else {
+            intercept[IllegalArgumentException](g.addEdge(id, a, b, "E"))
+          }
+        case 2 =>
+          assertEquals(g.removeEdge(id), es.get(id))
+          es = es - id
+        case _ =>
+          assertEquals(g.removeVertex(a), vs.get(a))
+          vs = vs - a
+          es = es.filter { case (_, e) => e.from != a && e.to != a }
+      }
+      assertEquals(g.numVertices, vs.size)
+      assertEquals(g.numEdges, es.size)
+      assertEquals(g.toRelationTuples.groupMapReduce(identity)(_ => 1)(_ + _),
+        es.values.toVector.map(e => prism.core.data.Tuple.of(e.from, e.to, e.label))
+          .groupMapReduce(identity)(_ => 1)(_ + _))
+      for (v <- ids) {
+        assertEquals(g.getVertex(v), vs.get(v))
+        assertEquals(g.getOutEdges(v).sortBy(_.id), es.values.filter(_.from == v).toVector.sortBy(_.id))
+        assertEquals(g.getInEdges(v).sortBy(_.id), es.values.filter(_.to == v).toVector.sortBy(_.id))
+        comparisons += 3
+      }
+      for (l <- labels) {
+        assertEquals(g.findByLabel(l), vs.values.filter(_.labels(l)).map(_.id).toSet)
+        comparisons += 1
+      }
+      for (e <- 0L until 15L) {
+        assertEquals(g.getEdge(e), es.get(e))
+        comparisons += 1
+      }
+    }
+    assertEquals(comparisons, 18432)
+  }
+
+  test("cascade deletion preserves parallel edges outside the vertex and stable old snapshots") {
+    val g = new PropertyGraph()
+    (0L to 3L).foreach(i => g.addVertex(i, Set("v")))
+    g.addEdge(1L, 0L, 1L, "E")
+    g.addEdge(2L, 1L, 0L, "E")
+    g.addEdge(3L, 1L, 1L, "E")
+    g.addEdge(4L, 2L, 3L, "E")
+    g.addEdge(5L, 2L, 3L, "E")
+    val old = g.getOutEdges(1L)
+    assert(g.removeVertex(1L).nonEmpty)
+    assertEquals(old.map(_.id), Seq(2L, 3L))
+    assertEquals(g.numEdges, 2)
+    assertEquals(g.getOutEdges(2L).map(_.id), Seq(4L, 5L))
+    assertEquals(g.findByLabel("v"), Set(0L, 2L, 3L))
+    assertEquals(g.removeVertex(1L), None)
+    assertEquals(g.removeEdge(3L), None)
+    assertEquals(PathFinder.kHopNeighborhood(g, 0L, 2), Set(0L))
+  }
+
 }
