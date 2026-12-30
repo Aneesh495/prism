@@ -39,3 +39,7 @@ This is an in-memory local data model, not persistent storage or a distributed
 transaction system. It does not serialize a wire format or promise a durable
 commit. No global ordering of adjacency insertion across distinct snapshot loads
 is promised.
+
+## Differential relation projection
+
+`GraphSnapshot.relationDelta(before, after)` emits signed counts of the existing `(from, to, label)` relation. Distinct edge IDs may share a tuple; deleting one parallel edge must subtract one, not erase the fact while another remains. Results are sorted tuples, excluding zero differences. Apply positive and negative counts to an existing local differential Datalog relation using its insert/retract APIs. This is not a transaction across both engines; callers must control evaluation boundaries.

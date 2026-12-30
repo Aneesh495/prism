@@ -379,4 +379,52 @@ class GraphSuite extends FunSuite {
     }
   }
 
+  test("property graph signed relation deltas drive the native Datalog engine without stale multiplicities") {
+    import prism.core.data.Tuple
+    import prism.datalog.ast.Fact
+    import prism.datalog.compiler.Compiler
+    import prism.datalog.parser.Parser
+    val rng = new scala.util.Random(8120L)
+    val nodes = (1L to 5L).toVector
+    val g = new PropertyGraph()
+    nodes.foreach(i => g.addVertex(i))
+    val program = Parser.parse("link(X, Y, L) :- edge(X, Y, L).")
+      .copy(facts = List(Fact("edge", List(Datum.I64(0L), Datum.I64(0L), Datum.Str("seed")), 0L)))
+    val compiled = Compiler.compile(program)
+    compiled.run()
+    assertEquals(compiled.query("link"), Set.empty[Tuple])
+    var before = g.snapshot()
+    var expectedCounts = Map.empty[Tuple, Long]
+    for (_ <- 0 until 160) {
+      val id = rng.nextInt(18).toLong
+      if (rng.nextBoolean()) {
+        val from = nodes(rng.nextInt(nodes.size))
+        val to = nodes(rng.nextInt(nodes.size))
+        g.addEdge(id, from, to, if (rng.nextBoolean()) "A" else "B")
+      } else g.removeEdge(id)
+      val after = g.snapshot()
+      val literal = after.edges.groupMapReduce(e => Tuple.of(e.from, e.to, e.label))(_ => 1L)(_ + _)
+      val changes = GraphSnapshot.relationDelta(before, after)
+      for ((tuple, weight) <- changes) {
+        val next = expectedCounts.getOrElse(tuple, 0L) + weight
+        assert(next >= 0L)
+        expectedCounts = if (next == 0L) expectedCounts - tuple else expectedCounts.updated(tuple, next)
+        if (weight > 0L) compiled.insertFact("edge", tuple, weight)
+        else compiled.retractFact("edge", tuple, -weight)
+      }
+      assertEquals(expectedCounts, literal)
+      assertEquals(compiled.query("link"), literal.keySet)
+      before = after
+    }
+    // Explicit parallel edges: deleting the first of two must not erase the fact.
+    val a = g.snapshot()
+    g.addEdge(100L, 1L, 2L, "parallel")
+    g.addEdge(101L, 1L, 2L, "parallel")
+    val b = g.snapshot()
+    assertEquals(GraphSnapshot.relationDelta(a, b), Vector(Tuple.of(1L, 2L, "parallel") -> 2L))
+    g.removeEdge(100L)
+    val d = g.snapshot()
+    assertEquals(GraphSnapshot.relationDelta(b, d), Vector(Tuple.of(1L, 2L, "parallel") -> -1L))
+  }
+
 }

@@ -58,6 +58,21 @@ object GraphSnapshot {
     checked(nextV.values.toVector, nextE.values.toVector)
   }
 
+
+  /** Signed multiset changes for the existing (from, to, label) relation.
+    * Parallel edges sharing one tuple retain their exact multiplicities.
+    */
+  def relationDelta(before: GraphSnapshot, after: GraphSnapshot): Vector[(Tuple, Long)] = {
+    def counts(s: GraphSnapshot): Map[Tuple, Long] =
+      checked(s.vertices, s.edges).edges.groupMapReduce(
+        e => Tuple.of(e.from, e.to, e.label))(_ => 1L)(_ + _)
+    val a = counts(before)
+    val b = counts(after)
+    (a.keySet ++ b.keySet).toVector.sorted.map { tuple =>
+      tuple -> (b.getOrElse(tuple, 0L) - a.getOrElse(tuple, 0L))
+    }.filter(_._2 != 0L)
+  }
+
   def between(before: GraphSnapshot, after: GraphSnapshot): GraphDelta = {
     val a = checked(before.vertices, before.edges)
     val b = checked(after.vertices, after.edges)
