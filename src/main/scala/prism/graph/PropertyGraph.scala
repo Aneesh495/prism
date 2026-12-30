@@ -24,8 +24,8 @@ final case class Edge(
 final class PropertyGraph extends Serializable {
   private val vertices = mutable.Map[Long, Vertex]()
   private val edges = mutable.Map[Long, Edge]()
-  private val outEdges = mutable.Map[Long, mutable.ListBuffer[Edge]]()
-  private val inEdges = mutable.Map[Long, mutable.ListBuffer[Edge]]()
+  private val outEdges = mutable.Map[Long, mutable.LinkedHashMap[Long, Edge]]()
+  private val inEdges = mutable.Map[Long, mutable.LinkedHashMap[Long, Edge]]()
   private val labelIndex = mutable.Map[String, mutable.Set[Long]]()
 
   def addVertex(id: Long, labels: Set[String] = Set.empty, properties: Map[String, Datum] = Map.empty): Vertex = synchronized {
@@ -38,8 +38,8 @@ final class PropertyGraph extends Serializable {
         }
       }
     }
-    outEdges.getOrElseUpdate(id, mutable.ListBuffer())
-    inEdges.getOrElseUpdate(id, mutable.ListBuffer())
+    outEdges.getOrElseUpdate(id, mutable.LinkedHashMap.empty[Long, Edge])
+    inEdges.getOrElseUpdate(id, mutable.LinkedHashMap.empty[Long, Edge])
     for (lbl <- labels) {
       labelIndex.getOrElseUpdate(lbl, mutable.Set()) += id
     }
@@ -51,23 +51,51 @@ final class PropertyGraph extends Serializable {
     require(vertices.contains(to), s"Target vertex $to does not exist")
     val e = Edge(id, from, to, label, properties)
     edges.put(id, e).foreach { old =>
-      outEdges(old.from).filterInPlace(_.id != id)
-      inEdges(old.to).filterInPlace(_.id != id)
+      outEdges(old.from).remove(id)
+      inEdges(old.to).remove(id)
     }
-    outEdges.getOrElseUpdate(from, mutable.ListBuffer()) += e
-    inEdges.getOrElseUpdate(to, mutable.ListBuffer()) += e
+    outEdges.getOrElseUpdate(from, mutable.LinkedHashMap.empty[Long, Edge]).put(id, e)
+    inEdges.getOrElseUpdate(to, mutable.LinkedHashMap.empty[Long, Edge]).put(id, e)
     e
+  }
+
+
+  /** Removes the canonical edge and both adjacency entries atomically. */
+  def removeEdge(id: Long): Option[Edge] = synchronized {
+    edges.remove(id).map { old =>
+      outEdges(old.from).remove(id)
+      inEdges(old.to).remove(id)
+      old
+    }
+  }
+
+  /** Cascade incident edges exactly once, including self-loops. */
+  def removeVertex(id: Long): Option[Vertex] = synchronized {
+    vertices.get(id).map { old =>
+      val incident = (outEdges(id).keysIterator ++ inEdges(id).keysIterator).toSet
+      incident.foreach(removeEdge)
+      outEdges.remove(id)
+      inEdges.remove(id)
+      old.labels.foreach { label =>
+        labelIndex.get(label).foreach { ids =>
+          ids -= id
+          if (ids.isEmpty) labelIndex.remove(label)
+        }
+      }
+      vertices.remove(id)
+      old
+    }
   }
 
   def getVertex(id: Long): Option[Vertex] = synchronized { vertices.get(id) }
   def getEdge(id: Long): Option[Edge] = synchronized { edges.get(id) }
 
   def getOutEdges(vertexId: Long): Seq[Edge] = synchronized {
-    outEdges.get(vertexId).fold(Vector.empty[Edge])(_.toVector)
+    outEdges.get(vertexId).fold(Vector.empty[Edge])(_.valuesIterator.toVector)
   }
 
   def getInEdges(vertexId: Long): Seq[Edge] = synchronized {
-    inEdges.get(vertexId).fold(Vector.empty[Edge])(_.toVector)
+    inEdges.get(vertexId).fold(Vector.empty[Edge])(_.valuesIterator.toVector)
   }
 
   def findByLabel(label: String): Set[Long] = synchronized {
