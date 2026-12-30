@@ -320,4 +320,63 @@ class GraphSuite extends FunSuite {
     assertEquals(PathFinder.kHopNeighborhood(g, 0L, 2), Set(0L))
   }
 
+  test("canonical graph snapshot and delta roundtrip preserve graph data and indexed queries") {
+    val rng = new scala.util.Random(4381L)
+    val universe = (-2L to 4L).toVector
+    def sample(): GraphSnapshot = {
+      val ids = universe.filter(_ => rng.nextBoolean())
+      val vertices = ids.map(i => Vertex(i, Set(if (rng.nextBoolean()) "A" else "B"),
+        Map("v" -> Datum.I64(rng.nextInt(3).toLong))))
+      val edges = (0L until 12L).filter(_ => ids.nonEmpty && rng.nextBoolean()).map { id =>
+        Edge(id, ids(rng.nextInt(ids.size)), ids(rng.nextInt(ids.size)), "E",
+          Map("weight" -> Datum.I64(rng.nextInt(5).toLong)))
+      }.toVector
+      GraphSnapshot(vertices.reverse, edges.reverse)
+    }
+    for (_ <- 0 until 200) {
+      val a = sample()
+      val b = sample()
+      val graph = PropertyGraph.fromSnapshot(a)
+      val expected = GraphSnapshot.checked(b.vertices, b.edges)
+      val d = GraphSnapshot.between(a, b)
+      assertEquals(GraphSnapshot.applyDelta(a, d), expected)
+      assertEquals(graph.applyDelta(d), expected)
+      assertEquals(graph.snapshot(), expected)
+      assertEquals(PropertyGraph.fromSnapshot(graph.snapshot()).snapshot(), expected)
+      for (id <- universe) {
+        assertEquals(graph.getOutEdges(id).sortBy(_.id), expected.edges.filter(_.from == id))
+        assertEquals(graph.getInEdges(id).sortBy(_.id), expected.edges.filter(_.to == id))
+      }
+      val back = GraphSnapshot.between(b, a)
+      assertEquals(graph.applyDelta(back), GraphSnapshot.checked(a.vertices, a.edges))
+      assertEquals(graph.snapshot(), GraphSnapshot.checked(a.vertices, a.edges))
+    }
+  }
+
+  test("invalid snapshots and rejected deltas never partially mutate the graph") {
+    val g = new PropertyGraph()
+    val v = g.addVertex(1L, Set("A"))
+    val e = g.addEdge(1L, 1L, 1L, "E")
+    val before = g.snapshot()
+    intercept[IllegalArgumentException](PropertyGraph.fromSnapshot(GraphSnapshot(Vector(v, v), Vector(e))))
+    intercept[IllegalArgumentException](PropertyGraph.fromSnapshot(GraphSnapshot(Vector(v), Vector(e, e))))
+    intercept[IllegalArgumentException](PropertyGraph.fromSnapshot(GraphSnapshot(Vector.empty, Vector(e))))
+    val invalid = Vector(
+      GraphDelta(removeVertices = Set(99L)),
+      GraphDelta(removeEdges = Set(99L)),
+      GraphDelta(removeVertices = Set(1L), upsertVertices = Vector(v)),
+      GraphDelta(removeEdges = Set(1L), upsertEdges = Vector(e)),
+      GraphDelta(upsertVertices = Vector(v, v)),
+      GraphDelta(upsertEdges = Vector(e, e)),
+      GraphDelta(removeVertices = Set(1L), upsertEdges = Vector(e.copy(id = 2L))),
+      GraphDelta(upsertVertices = Vector(v.copy(id = 2L)), upsertEdges = Vector(e.copy(to = 99L)))
+    )
+    for (d <- invalid) {
+      intercept[IllegalArgumentException](g.applyDelta(d))
+      assertEquals(g.snapshot(), before)
+      assertEquals(g.getOutEdges(1L), Seq(e))
+      assertEquals(g.findByLabel("A"), Set(1L))
+    }
+  }
+
 }
