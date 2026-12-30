@@ -206,4 +206,42 @@ class GraphSuite extends FunSuite {
     println(s"APSP sparse clusters: ${n.toLong*n*n} Floyd candidate cells, 2048 reachable-edge visits, old_ms=${(middle-before)/1e6}, new_ms=${(after-middle)/1e6}")
   }
 
+  test("vertex replacement removes stale labels and preserves incident edges") {
+    val g = new PropertyGraph()
+    g.addVertex(1L, Set("old", "shared"))
+    g.addVertex(2L, Set("other"))
+    g.addEdge(9L, 1L, 2L, "E")
+    val previous = g.getVerticesByLabel("old")
+    g.addVertex(1L, Set("new", "shared"), Map("x" -> Datum.I64(7L)))
+    assertEquals(previous, Set(1L))
+    assertEquals(g.getVerticesByLabel("old"), Set.empty[Long])
+    assertEquals(g.getVerticesByLabel("new"), Set(1L))
+    assertEquals(g.getVerticesByLabel("shared"), Set(1L))
+    assertEquals(g.getOutEdges(1L).map(_.id), Seq(9L))
+    assertEquals(g.numVertices, 2)
+  }
+
+  test("edge replacement updates both adjacency indexes and relation export exactly once") {
+    val g = new PropertyGraph()
+    (1L to 4L).foreach(i => g.addVertex(i))
+    g.addEdge(9L, 1L, 2L, "old")
+    val snapshot = g.getOutEdges(1L)
+    val replaced = g.addEdge(9L, 3L, 4L, "new", Map("weight" -> Datum.I64(5L)))
+    assertEquals(snapshot.map(_.to), Seq(2L))
+    assertEquals(g.getOutEdges(1L), Seq.empty[Edge])
+    assertEquals(g.getInEdges(2L), Seq.empty[Edge])
+    assertEquals(g.getOutEdges(3L), Seq(replaced))
+    assertEquals(g.getInEdges(4L), Seq(replaced))
+    assertEquals(g.getEdge(9L), Some(replaced))
+    assertEquals(g.numEdges, 1)
+    assertEquals(g.toRelationTuples.toSet, Set(prism.core.data.Tuple.of(3L, 4L, "new")))
+    assertEquals(PathFinder.kHopNeighborhood(g, 1L, 2), Set(1L))
+    val again = g.addEdge(9L, 3L, 3L, "self")
+    assertEquals(g.getOutEdges(3L), Seq(again))
+    assertEquals(g.getInEdges(3L), Seq(again))
+    assertEquals(g.getInEdges(4L), Seq.empty[Edge])
+    intercept[IllegalArgumentException](g.addEdge(9L, 3L, 999L, "invalid"))
+    assertEquals(g.getEdge(9L), Some(again))
+  }
+
 }
