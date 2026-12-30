@@ -427,4 +427,62 @@ class GraphSuite extends FunSuite {
     assertEquals(GraphSnapshot.relationDelta(b, d), Vector(Tuple.of(1L, 2L, "parallel") -> -1L))
   }
 
+
+  test("community votes preserve literal asynchronous multigraph label propagation") {
+    def literal(g: PropertyGraph, nodes: Seq[Long], cap: Int): (Map[Long, Long], Int, Long) = {
+      var labels = nodes.map(n => n -> n).toMap
+      var sweeps = 0
+      var visits = 0L
+      var changed = true
+      while (changed && sweeps < cap) {
+        sweeps += 1
+        changed = false
+        for (node <- nodes) {
+          val neighbors = g.getOutEdges(node).map(_.to) ++ g.getInEdges(node).map(_.from)
+          visits += neighbors.size
+          val votes = neighbors.flatMap(labels.get).groupBy(identity)
+          if (votes.nonEmpty) {
+            val selected = votes.toVector.sortBy { case (label, v) => (-v.size, label) }.head._1
+            if (selected != labels(node)) {
+              labels = labels.updated(node, selected)
+              changed = true
+            }
+          }
+        }
+      }
+      (labels, sweeps, visits)
+    }
+    val rng = new scala.util.Random(2035L)
+    val ids = Vector(Long.MinValue, -5L, 0L, 1L, 2L, 5L, Long.MaxValue)
+    for (_ <- 0 until 256) {
+      val g = new PropertyGraph()
+      ids.foreach(g.addVertex(_))
+      for (edge <- 0 until rng.nextInt(100))
+        g.addEdge(edge.toLong, ids(rng.nextInt(ids.size)), ids(rng.nextInt(ids.size)), "E")
+      val selected = rng.shuffle(ids).filter(_ => rng.nextBoolean())
+      val nodes = if (selected.nonEmpty && rng.nextBoolean()) selected :+ selected.head else selected
+      for (cap <- Seq(0, 1, 2, 8)) {
+        val (expected, sweeps, _) = literal(g, nodes, cap)
+        val actual = CommunityDetection.propagate(g, nodes, cap)
+        assertEquals(actual.labels, expected)
+        assertEquals(actual.sweeps, sweeps)
+        assertEquals(CommunityDetection.detectCommunities(g, nodes, cap), expected)
+      }
+    }
+
+    val g = new PropertyGraph()
+    val n = 64
+    (0 until n).foreach(i => g.addVertex(i.toLong))
+    for (i <- 0 until n - 1; k <- 0 until 64)
+      g.addEdge((i * 64 + k).toLong, i.toLong, (i + 1).toLong, "E")
+    val nodes = (0 until n).reverse.map(_.toLong)
+    val (expected, sweeps, literalVisits) = literal(g, nodes, 20)
+    val actual = CommunityDetection.propagate(g, nodes, 20)
+    assertEquals(actual.labels, expected)
+    assertEquals(actual.sweeps, sweeps)
+    assertEquals((literalVisits, actual.snapshotIncidences, actual.neighborVotes),
+      (161280L, 8064L, 2520L))
+    println(s"Multigraph LPA: $literalVisits literal incidence visits, ${actual.snapshotIncidences} snapshot incidences, ${actual.neighborVotes} grouped votes")
+  }
+
 }
