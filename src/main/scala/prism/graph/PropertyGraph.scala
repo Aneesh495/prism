@@ -30,7 +30,14 @@ final class PropertyGraph extends Serializable {
 
   def addVertex(id: Long, labels: Set[String] = Set.empty, properties: Map[String, Datum] = Map.empty): Vertex = synchronized {
     val v = Vertex(id, labels, properties)
-    vertices.put(id, v)
+    vertices.put(id, v).foreach { old =>
+      for (lbl <- old.labels -- labels) {
+        labelIndex.get(lbl).foreach { ids =>
+          ids -= id
+          if (ids.isEmpty) labelIndex.remove(lbl)
+        }
+      }
+    }
     outEdges.getOrElseUpdate(id, mutable.ListBuffer())
     inEdges.getOrElseUpdate(id, mutable.ListBuffer())
     for (lbl <- labels) {
@@ -43,7 +50,10 @@ final class PropertyGraph extends Serializable {
     require(vertices.contains(from), s"Source vertex $from does not exist")
     require(vertices.contains(to), s"Target vertex $to does not exist")
     val e = Edge(id, from, to, label, properties)
-    edges.put(id, e)
+    edges.put(id, e).foreach { old =>
+      outEdges(old.from).filterInPlace(_.id != id)
+      inEdges(old.to).filterInPlace(_.id != id)
+    }
     outEdges.getOrElseUpdate(from, mutable.ListBuffer()) += e
     inEdges.getOrElseUpdate(to, mutable.ListBuffer()) += e
     e
@@ -53,11 +63,11 @@ final class PropertyGraph extends Serializable {
   def getEdge(id: Long): Option[Edge] = synchronized { edges.get(id) }
 
   def getOutEdges(vertexId: Long): Seq[Edge] = synchronized {
-    outEdges.getOrElse(vertexId, Seq.empty).toSeq
+    outEdges.get(vertexId).fold(Vector.empty[Edge])(_.toVector)
   }
 
   def getInEdges(vertexId: Long): Seq[Edge] = synchronized {
-    inEdges.getOrElse(vertexId, Seq.empty).toSeq
+    inEdges.get(vertexId).fold(Vector.empty[Edge])(_.toVector)
   }
 
   def findByLabel(label: String): Set[Long] = synchronized {
