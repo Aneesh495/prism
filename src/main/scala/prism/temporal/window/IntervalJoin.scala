@@ -23,9 +23,9 @@ final class IntervalJoin[R: Semiring](
 
   private val sr = summon[Semiring[R]]
 
-  // Index maps: key -> list of (eventTime, tuple, weight)
-  private val stateR = mutable.Map[Datum, mutable.ArrayBuffer[(Long, Tuple, R)]]()
-  private val stateS = mutable.Map[Datum, mutable.ArrayBuffer[(Long, Tuple, R)]]()
+  // Index maps: key -> list of (eventTime, tuple, weight, logical timestamp)
+  private val stateR = mutable.Map[Datum, mutable.ArrayBuffer[(Long, Tuple, R, Timestamp)]]()
+  private val stateS = mutable.Map[Datum, mutable.ArrayBuffer[(Long, Tuple, R, Timestamp)]]()
 
   private def extractTime(tup: Tuple, col: Int): Long = tup(col) match {
     case Datum.I64(v) => v
@@ -47,12 +47,12 @@ final class IntervalJoin[R: Semiring](
 
       // 1. Probe right state S
       stateS.get(key).foreach { sList =>
-        for ((timeS, tupS, weightS) <- sList) {
+        for ((timeS, tupS, weightS, logicalS) <- sList) {
           if (SignedTimeBounds.contains(timeS, timeR, timeR, lowerBoundMillis, upperBoundMillis)) {
             val joinedTup = delta.data.concat(tupS)
             val combinedWeight = sr.times(weightR, weightS)
             if (!sr.isZero(combinedWeight)) {
-              val outTs = delta.timestamp.join(Timestamp(math.max(timeR, timeS)))
+              val outTs = delta.timestamp.join(logicalS).join(Timestamp(math.max(timeR, timeS)))
               results += Delta(joinedTup, outTs, combinedWeight)
             }
           }
@@ -61,7 +61,7 @@ final class IntervalJoin[R: Semiring](
 
       // 2. Accumulate into left state R
       val bufR = stateR.getOrElseUpdate(key, mutable.ArrayBuffer())
-      bufR += ((timeR, delta.data, weightR))
+      bufR += ((timeR, delta.data, weightR, delta.timestamp))
     }
 
     results.toSeq
@@ -80,12 +80,12 @@ final class IntervalJoin[R: Semiring](
 
       // 1. Probe left state R
       stateR.get(key).foreach { rList =>
-        for ((timeR, tupR, weightR) <- rList) {
+        for ((timeR, tupR, weightR, logicalR) <- rList) {
           if (SignedTimeBounds.contains(timeS, timeR, timeR, lowerBoundMillis, upperBoundMillis)) {
             val joinedTup = tupR.concat(delta.data)
             val combinedWeight = sr.times(weightR, weightS)
             if (!sr.isZero(combinedWeight)) {
-              val outTs = delta.timestamp.join(Timestamp(math.max(timeR, timeS)))
+              val outTs = delta.timestamp.join(logicalR).join(Timestamp(math.max(timeR, timeS)))
               results += Delta(joinedTup, outTs, combinedWeight)
             }
           }
@@ -94,7 +94,7 @@ final class IntervalJoin[R: Semiring](
 
       // 2. Accumulate into right state S
       val bufS = stateS.getOrElseUpdate(key, mutable.ArrayBuffer())
-      bufS += ((timeS, delta.data, weightS))
+      bufS += ((timeS, delta.data, weightS, delta.timestamp))
     }
 
     results.toSeq
