@@ -67,3 +67,23 @@ A rejected input exits nonzero without printing a partial success stream.
 The CLI compares the actual native Datalog projection to the graph relation
 after each transaction. It is a local in-memory replay, not a database or
 distributed commit protocol.
+
+## Detached native source kit
+
+`python3 scripts/package-graph-source.py /tmp/prism-graph.tar` produces a
+deterministic scoped source archive with exact SHA-256 checksums for the local
+graph, Datalog, core algebra and direct engine source, relevant tests and CLI
+acceptance. It excludes the main Prism CLI, storage, network, examples and other
+unrelated subsystems. Extract, verify checksums and run the same Scala build
+with the pinned Scala/sbt versions and runtime dependencies available:
+
+```sh
+sha256sum -c MANIFEST.sha256
+sbt -Dsbt.log.noformat=true -batch test package "show Runtime / dependencyClasspath" | tee /tmp/classpath.txt
+python3 scripts/verify-graph-cli.py /tmp/classpath.txt
+```
+
+The installed-jar harness launches independent Java processes from a fresh
+temporary directory; it compares literal generated transactions and rejection
+cases, rather than relying only on library unit tests. Toolchain dependencies
+may need preinstallation; no application network or external data is used.

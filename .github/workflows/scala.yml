@@ -73,3 +73,24 @@ jobs:
         with:
           name: prism-grid-source
           path: /tmp/prism-grid-a.tar
+
+      - name: Reproduce and independently exercise relocated graph source
+        run: |
+          set -o pipefail
+          python3 scripts/package-graph-source.py "$RUNNER_TEMP/prism-graph-a.tar"
+          python3 scripts/package-graph-source.py "$RUNNER_TEMP/prism-graph-b.tar"
+          cmp "$RUNNER_TEMP/prism-graph-a.tar" "$RUNNER_TEMP/prism-graph-b.tar"
+          mkdir "$RUNNER_TEMP/prism-graph-relocated"
+          tar -xf "$RUNNER_TEMP/prism-graph-a.tar" -C "$RUNNER_TEMP/prism-graph-relocated"
+          cd "$RUNNER_TEMP/prism-graph-relocated"
+          sha256sum -c MANIFEST.sha256
+          sbt -Dsbt.log.noformat=true -batch test package "show Runtime / dependencyClasspath" | tee "$RUNNER_TEMP/prism-graph-relocated-classpath.txt"
+          python3 scripts/verify-graph-cli.py "$RUNNER_TEMP/prism-graph-relocated-classpath.txt"
+          python3 scripts/package-graph-source.py "$RUNNER_TEMP/prism-graph-c.tar"
+          cmp "$RUNNER_TEMP/prism-graph-a.tar" "$RUNNER_TEMP/prism-graph-c.tar"
+      - name: Retain exact relocated graph source kit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: prism-graph-source
+          path: ${{ runner.temp }}/prism-graph-a.tar
+          if-no-files-found: error
