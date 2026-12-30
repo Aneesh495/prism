@@ -36,6 +36,39 @@ final class Tuple private (val values: Array[Datum]) extends Ordered[Tuple] with
     new Tuple(combined)
   }
 
+  /** Concatenate selected right columns without allocating an intermediate
+    * projection tuple or an array of projection indices for each output.
+    * Out-of-range excluded indices have no effect, exactly like filtering
+    * the old right-column index range.
+    */
+  private[prism] def concatExcluding(that: Tuple, excluded: Set[Int]): Tuple = {
+    if (excluded.isEmpty) return concat(that)
+    val right = that.values.length
+    val omitted =
+      if (excluded.size < right) excluded.iterator.count(i => i >= 0 && i < right)
+      else {
+        var count = 0
+        var i = 0
+        while (i < right) {
+          if (excluded.contains(i)) count += 1
+          i += 1
+        }
+        count
+      }
+    val combined = new Array[Datum](this.values.length + right - omitted)
+    System.arraycopy(this.values, 0, combined, 0, this.values.length)
+    var dst = this.values.length
+    var src = 0
+    while (src < right) {
+      if (!excluded.contains(src)) {
+        combined(dst) = that.values(src)
+        dst += 1
+      }
+      src += 1
+    }
+    new Tuple(combined)
+  }
+
   def prefix(length: Int): Tuple = {
     val clamped = math.min(length, values.length)
     val slice = new Array[Datum](clamped)

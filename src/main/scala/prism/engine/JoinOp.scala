@@ -123,9 +123,6 @@ object JoinOp {
    */
   def naturalJoinCombine(keyIndicesB: Array[Int]): (Tuple, Tuple) => Tuple = {
     val keySetB = keyIndicesB.toSet
-    (tupA: Tuple, tupB: Tuple) => {
-      val bNonKey = (0 until tupB.arity).filterNot(keySetB.contains).toArray
-      tupA.concat(tupB.project(bNonKey))
-    }
+    (tupA: Tuple, tupB: Tuple) => tupA.concatExcluding(tupB, keySetB)
   }
 }
