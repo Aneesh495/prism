@@ -167,4 +167,34 @@ class WindowSuite extends FunSuite {
     assertEquals(before.head.eventCount, Long.MaxValue)
   }
 
+  test("session lower-bound search matches full sorted recomputation on reordered events") {
+    val key = Datum.Str("synthetic")
+    val random = new scala.util.Random(271)
+    val events = Vector.fill(320)((random.nextInt(1500).toLong, random.nextInt(7).toLong + 1L))
+    val sessionizer = new Sessionizer(0, 1, 5L)
+    var seen = Vector.empty[(Long, Long)]
+    for ((time, weight) <- events) {
+      seen = seen :+ (time, weight)
+      sessionizer.addEvents(Batch.fromSeq(List(Delta(Tuple(key, Datum.I64(time)), Timestamp(1L), weight))))
+      val reference = seen.sortBy(_._1).foldLeft(Vector.empty[(Long, Long, Long)]) {
+        case (acc, (at, count)) =>
+          acc.lastOption match {
+            case Some((lo, hi, total)) if BigInt(at) - BigInt(hi) <= 5 =>
+              acc.init :+ (lo, at, total + count)
+            case _ => acc :+ (at, at, count)
+          }
+      }
+      assertEquals(sessionizer.getSessions(key).map(s => (s.startTime, s.endTime, s.eventCount)), reference)
+    }
+  }
+
+  test("separated session appends use logarithmic comparisons rather than all previous sessions") {
+    val key = Datum.Str("sparse")
+    val s = new Sessionizer(0, 1, 2L)
+    for (i <- 0 until 1024)
+      s.addEvents(Batch.fromSeq(List(Delta(Tuple(key, Datum.I64(i.toLong * 10)), Timestamp(1L), 1L))))
+    assertEquals(s.getSessions(key).size, 1024)
+    assert(s.insertionComparisons < 12000L)
+    assertEquals(s.getSessions(key).map(_.startTime), (0 until 1024).map(_.toLong * 10))
+  }
 }
