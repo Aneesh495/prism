@@ -134,4 +134,60 @@ class EngineSuite extends FunSuite {
     assertEquals(b2(1).data, Tuple.of("userA", 3L))
     assertEquals(b2(1).weight, 1L)
   }
+
+  test("natural join direct concatenation preserves literal projections across arities") {
+    def make(n: Int, offset: Int): Tuple =
+      Tuple.fromSeq((0 until n).map(i => Datum.I64((i + offset).toLong)))
+    val exclusions = Seq(Array.empty[Int], Array(0, 0, -1, 999), Array(1, 3, 5),
+      (0 until 128).toArray, (0 until 128 by 2).toArray)
+    var checked = 0
+    for (aWidth <- Seq(0, 1, 4, 64); bWidth <- Seq(0, 1, 2, 16, 64, 128); keys <- exclusions) {
+      val a = make(aWidth, 1000)
+      val b = make(bWidth, 2000)
+      val keySet = keys.toSet
+      val literal = a.concat(b.project((0 until b.arity).filterNot(keySet.contains).toArray))
+      val actual = JoinOp.naturalJoinCombine(keys)(a, b)
+      assertEquals(actual, literal)
+      assert(!(actual.values eq a.values))
+      assert(!(actual.values eq b.values))
+      checked += 1
+    }
+    assertEquals(checked, 120)
+
+    val left = make(64, 1000)
+    val rightRows = Array.tabulate(4000)(i => make(128, i))
+    val keys = (0 until 128 by 2).toArray
+    val keySet = keys.toSet
+    val literal = (a: Tuple, b: Tuple) => a.concat(b.project((0 until b.arity).filterNot(keySet.contains).toArray))
+    val direct = JoinOp.naturalJoinCombine(keys)
+    def run(fn: (Tuple, Tuple) => Tuple): Long = {
+      val outputs = new Array[Tuple](rightRows.length)
+      val start = System.nanoTime()
+      var i = 0
+      while (i < rightRows.length) {
+        outputs(i) = fn(left, rightRows(i))
+        i += 1
+      }
+      val elapsed = System.nanoTime() - start
+      for (i <- outputs.indices) {
+        assertEquals(outputs(i), literal(left, rightRows(i)))
+      }
+      elapsed
+    }
+    // Warm both routes before collecting alternating isolated samples.
+    run(literal)
+    run(direct)
+    val old = scala.collection.mutable.ArrayBuffer.empty[Long]
+    val next = scala.collection.mutable.ArrayBuffer.empty[Long]
+    for (i <- 0 until 5) {
+      if (i % 2 == 0) {
+        old += run(literal)
+        next += run(direct)
+      } else {
+        next += run(direct)
+        old += run(literal)
+      }
+    }
+    println(s"Native Scala natural join: 120 varied arity controls; 4000 wide output rows; median ns ${old.sorted.apply(2)} -> ${next.sorted.apply(2)}")
+  }
 }
