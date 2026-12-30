@@ -197,4 +197,30 @@ class WindowSuite extends FunSuite {
     assert(s.insertionComparisons < 12000L)
     assertEquals(s.getSessions(key).map(_.startTime), (0 until 1024).map(_.toLong * 10))
   }
+  test("interval join preserves both logical timestamps in either arrival order") {
+    val key = Datum.Str("synthetic")
+    for (leftTime <- List(10L, 200L, 500L); rightTime <- List(20L, 300L, 600L);
+         leftIteration <- List(2L, 9L); rightIteration <- List(3L, 7L)) {
+      val left = Batch.fromSeq(List(Delta(
+        Tuple(key, Datum.I64(100L)), Timestamp(leftTime, leftIteration), 2L)))
+      val right = Batch.fromSeq(List(Delta(
+        Tuple(key, Datum.I64(105L)), Timestamp(rightTime, rightIteration), 3L)))
+      val expected = Timestamp(math.max(105L, math.max(leftTime, rightTime)),
+        math.max(leftIteration, rightIteration))
+      val a = new IntervalJoin[Long](0, 0, 1, 1, 10L, 10L)
+      assertEquals(a.processLeft(left).length, 0)
+      val ar = a.processRight(right)
+      val b = new IntervalJoin[Long](0, 0, 1, 1, 10L, 10L)
+      assertEquals(b.processRight(right).length, 0)
+      val br = b.processLeft(left)
+      assertEquals(ar.size, 1)
+      assertEquals(br.size, 1)
+      assertEquals(ar.head.timestamp, expected)
+      assertEquals(br.head.timestamp, expected)
+      assertEquals(ar.head.weight, 6L)
+      assertEquals(br.head.weight, 6L)
+      assertEquals(ar.head.data, br.head.data)
+    }
+  }
+
 }
